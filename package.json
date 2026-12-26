@@ -8,12 +8,12 @@
     "node": ">=24.0.0"
   },
   "scripts": {
-    "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm --filter @orgflow/server dev\" \"pnpm --filter @orgflow/web dev\"",
-    "dev:web": "pnpm --filter @orgflow/web dev",
-    "build": "pnpm --filter @orgflow/web build && pnpm --filter @orgflow/server build",
-    "build:web": "pnpm --filter @orgflow/web build",
-    "start": "pnpm --filter @orgflow/server start",
-    "seed": "pnpm --filter @orgflow/server seed",
+    "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm --filter @flowforge/server dev\" \"pnpm --filter @flowforge/web dev\"",
+    "dev:web": "pnpm --filter @flowforge/web dev",
+    "build": "pnpm --filter @flowforge/web build && pnpm --filter @flowforge/server build",
+    "build:web": "pnpm --filter @flowforge/web build",
+    "start": "pnpm --filter @flowforge/server start",
+    "seed": "pnpm --filter @flowforge/server seed",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

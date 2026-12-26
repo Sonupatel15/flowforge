@@ -23,7 +23,7 @@ export class AppErrorBoundary extends Component<Props, State> {
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('OrgFlow unhandled error:', error, info.componentStack);
+    console.error('FlowForge unhandled error:', error, info.componentStack);
   }
 
   private async handleEmergencyBackup(): Promise<void> {
@@ -33,11 +33,11 @@ export class AppErrorBoundary extends Component<Props, State> {
       const workbook = buildWorkbookExport(boards);
       downloadText(
         JSON.stringify(workbook, null, 2),
-        `orgflow-emergency-backup-${Date.now()}.orgflow-workbook.json`,
+        `flowforge-emergency-backup-${Date.now()}.flowforge-workbook.json`,
         'application/json',
       );
     } catch (error) {
-      console.error('OrgFlow emergency backup failed:', error);
+      console.error('FlowForge emergency backup failed:', error);
       this.setState({
         backupError: error instanceof Error ? error.message : 'Backup failed.',
       });

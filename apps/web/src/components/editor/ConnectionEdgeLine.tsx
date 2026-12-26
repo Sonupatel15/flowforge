@@ -1,4 +1,4 @@
-import { resolveEdgeColor } from '@orgflow/shared';
+import { resolveEdgeColor } from '@flowforge/shared';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -150,7 +150,7 @@ function ConnectionEdgeLineComponent({
         markerEnd={markerEnd}
         markerStart={markerStart}
         interactionWidth={22}
-        className={cn(connection.style === 'animated' && 'orgflow-edge-animated')}
+        className={cn(connection.style === 'animated' && 'flowforge-edge-animated')}
         style={{
           stroke: color,
           strokeWidth: selected ? 3 : 2,

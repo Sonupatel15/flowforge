@@ -10,13 +10,13 @@ function main(): void {
 
   if (repo.isEmpty()) {
     seedDatabase(repo);
-    console.log('[orgflow] Empty database – loaded the "Org Overview" seed board.');
+    console.log('[flowforge] Empty database – loaded the "Org Overview" seed board.');
   }
 
   const app = createApp({ repo, staticDir: config.webDistDir });
   const server = app.listen(config.port, () => {
-    console.log(`[orgflow] API listening on http://localhost:${config.port}`);
-    console.log(`[orgflow] Database: ${config.dbPath}`);
+    console.log(`[flowforge] API listening on http://localhost:${config.port}`);
+    console.log(`[flowforge] Database: ${config.dbPath}`);
   });
 
   function shutdown(): void {

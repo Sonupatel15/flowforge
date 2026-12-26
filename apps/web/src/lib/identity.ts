@@ -1,6 +1,6 @@
 import { createId } from './utils';
 
-const USER_NAME_KEY = 'orgflow:user-name';
+const USER_NAME_KEY = 'flowforge:user-name';
 
 /** Unique per browser tab, so live updates caused by this tab can be ignored. */
 export const CLIENT_ID: string = createId();

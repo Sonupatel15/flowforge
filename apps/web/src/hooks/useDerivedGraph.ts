@@ -1,4 +1,4 @@
-import type { Story, StoryStep } from '@orgflow/shared';
+import type { Story, StoryStep } from '@flowforge/shared';
 import { useMemo } from 'react';
 
 import { computeHighlight, filterGraph, type Highlight, type VisibleGraph } from '@/lib/highlight';

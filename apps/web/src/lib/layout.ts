@@ -1,5 +1,5 @@
 import dagre from '@dagrejs/dagre';
-import type { ConnectionEdge, Position, RoleNode } from '@orgflow/shared';
+import type { ConnectionEdge, Position, RoleNode } from '@flowforge/shared';
 
 export type LayoutDirection = 'TB' | 'LR';
 

@@ -1,4 +1,4 @@
-import type { ConnectionEdge, RoleNode, UpdateEdgeInput, UpdateNodeInput } from '@orgflow/shared';
+import type { ConnectionEdge, RoleNode, UpdateEdgeInput, UpdateNodeInput } from '@flowforge/shared';
 
 import type { GraphSnapshot } from './graphSnapshot';
 

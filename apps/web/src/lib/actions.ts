@@ -1,4 +1,4 @@
-import type { CreateCommentInput, Position, Story } from '@orgflow/shared';
+import type { CreateCommentInput, Position, Story } from '@flowforge/shared';
 import { toast } from 'sonner';
 
 import { useGraphStore } from '@/store/graphStore';
@@ -214,10 +214,10 @@ export function runAutoLayout(direction: LayoutDirection): void {
   const commands = getViewCommands();
   const positions = computeAutoLayout(nodes, edges, direction, commands.getNodeSizes());
 
-  document.body.classList.add('orgflow-layout-animating');
+  document.body.classList.add('flowforge-layout-animating');
   moveNodes(positions);
   window.setTimeout(() => {
-    document.body.classList.remove('orgflow-layout-animating');
+    document.body.classList.remove('flowforge-layout-animating');
     getViewCommands().fitView();
   }, LAYOUT_ANIMATION_MS);
 }
@@ -393,7 +393,7 @@ export function exportBoardJson(): void {
   });
   downloadText(
     JSON.stringify(file, null, 2),
-    `${slugify(state.boardName)}.orgflow.json`,
+    `${slugify(state.boardName)}.flowforge.json`,
     'application/json',
   );
   toast.success('Sheet exported as JSON');
@@ -405,7 +405,7 @@ export async function exportWorkbookJson(): Promise<void> {
     const workbook = buildWorkbookExport(boards);
     downloadText(
       JSON.stringify(workbook, null, 2),
-      `orgflow-workbook-${boards.length}-sheets.orgflow-workbook.json`,
+      `flowforge-workbook-${boards.length}-sheets.flowforge-workbook.json`,
       'application/json',
     );
     toast.success(`Exported all ${boards.length} sheet${boards.length === 1 ? '' : 's'} as workbook`);
@@ -627,7 +627,7 @@ export async function exportAllSheetsPdf(): Promise<void> {
 
     const win = window.open('', '_blank');
     if (!win) {
-      downloadText(html, 'orgflow-all-sheets-print.html', 'text/html;charset=utf-8');
+      downloadText(html, 'flowforge-all-sheets-print.html', 'text/html;charset=utf-8');
       toast.info('Downloaded multi-sheet printable HTML (open and press Ctrl+P → Save as PDF).');
       return;
     }

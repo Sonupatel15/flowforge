@@ -1,4 +1,4 @@
-import type { Story, StoryStep } from '@orgflow/shared';
+import type { Story, StoryStep } from '@flowforge/shared';
 import { ArrowDown, ArrowUp, ArrowUpToLine, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';

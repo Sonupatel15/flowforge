@@ -1,4 +1,4 @@
-import type { BoardSummary } from '@orgflow/shared';
+import type { BoardSummary } from '@flowforge/shared';
 import {
   Copy,
   FilePlus2,
@@ -40,7 +40,7 @@ import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
 const TAB_COLORS = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#a855f7'];
-const SHEET_DRAG_MIME = 'application/x-orgflow-sheet';
+const SHEET_DRAG_MIME = 'application/x-flowforge-sheet';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

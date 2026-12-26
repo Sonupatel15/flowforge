@@ -1,4 +1,4 @@
-import type { BoardSummary } from '@orgflow/shared';
+import type { BoardSummary } from '@flowforge/shared';
 import { ChevronDown, LayoutGrid, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';

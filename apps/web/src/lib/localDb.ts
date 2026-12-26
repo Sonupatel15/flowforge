@@ -13,18 +13,18 @@ import {
   type UpdateCommentInput,
   type UpdateEdgeInput,
   type UpdateNodeInput,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 
 import { CLIENT_ID } from './identity';
 import { createId, nowIso } from './utils';
 
-const DB_NAME = 'orgflow-workspace-v1';
+const DB_NAME = 'flowforge-workspace-v1';
 const STORE_NAME = 'boards';
 const DB_VERSION = 1;
-const LS_FALLBACK_KEY = 'orgflow:local-boards-v1';
-const LS_ORDER_KEY = 'orgflow:sheet-order-v1';
-const LS_CUSTOM_LOGOS_KEY = 'orgflow:custom-logos-v1';
-export const BOARDS_CHANGED_EVENT = 'orgflow:boards-changed';
+const LS_FALLBACK_KEY = 'flowforge:local-boards-v1';
+const LS_ORDER_KEY = 'flowforge:sheet-order-v1';
+const LS_CUSTOM_LOGOS_KEY = 'flowforge:custom-logos-v1';
+export const BOARDS_CHANGED_EVENT = 'flowforge:boards-changed';
 
 export interface SavedCustomLogo {
   id: string;
@@ -70,7 +70,7 @@ export function deleteCustomLogo(id: string): void {
     // Ignore storage errors
   }
 }
-const BROADCAST_CHANNEL_NAME = 'orgflow:local-sync';
+const BROADCAST_CHANNEL_NAME = 'flowforge:local-sync';
 
 let currentLocalUser = '';
 let cachedDb: IDBDatabase | null = null;

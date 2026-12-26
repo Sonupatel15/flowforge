@@ -20,7 +20,7 @@ Before starting, confirm you have:
 
 ## 2. Verify the Production Build Locally
 
-From the root of the `orgflow` repository in PowerShell:
+From the root of the `flowforge` repository in PowerShell:
 
 ```powershell
 pnpm install
@@ -41,7 +41,7 @@ Confirm the build output exists:
 You can also preview the built bundle locally before deploying:
 
 ```powershell
-pnpm --filter @orgflow/web preview
+pnpm --filter @flowforge/web preview
 ```
 
 ---
@@ -54,7 +54,7 @@ You can deploy either through Git integration (recommended for automatic deploys
 
 1. Open the **Cloudflare Dashboard** and go to **Workers & Pages**.
 2. Select **Create** > **Pages** > **Connect to Git**.
-3. Authorize GitHub and select the FlowForge (`orgflow`) repository.
+3. Authorize GitHub and select the FlowForge (`flowforge`) repository.
 4. Configure the build settings:
    - **Project name:** `flowforge`
    - **Production branch:** `main`
@@ -116,7 +116,7 @@ Open `https://flowforge.sonupatel.dev` in a private/incognito browser window and
 2. **Initial load succeeds:** The canvas loads without console errors or failed asset requests.
 3. **Local persistence works:** Create or edit a sheet, reload the page, and confirm the changes remain saved in IndexedDB.
 4. **SPA fallback works:** Reloading a non-root path serves `index.html` with HTTP 200 rather than a 404 (via `apps/web/public/_redirects`).
-5. **Share links and exports work:** Test generating a `#state=...` share URL and exporting a PNG/SVG or `.orgflow.json` backup.
+5. **Share links and exports work:** Test generating a `#state=...` share URL and exporting a PNG/SVG or `.flowforge.json` backup.
 6. **Responsive check:** Confirm usable layout on both desktop and narrow mobile screens.
 
 ---

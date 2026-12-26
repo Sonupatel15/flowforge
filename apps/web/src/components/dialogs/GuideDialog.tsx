@@ -367,8 +367,8 @@ export function GuideDialog(): React.JSX.Element {
                 <h3 className="font-semibold text-foreground">Excalidraw, Draw.io, Mermaid &amp; Infra</h3>
                 <p className="mt-1 text-muted-foreground">
                   Export or import <code>.excalidraw</code>, <code>.drawio</code>,{' '}
-                  <code>.mmd</code> (Mermaid), <code>.orgflow.json</code>, and multi-sheet{' '}
-                  <code>.orgflow-workbook.json</code> files. You can also paste{' '}
+                  <code>.mmd</code> (Mermaid), <code>.flowforge.json</code>, and multi-sheet{' '}
+                  <code>.flowforge-workbook.json</code> files. You can also paste{' '}
                   <code>docker-compose.yml</code> or OpenAPI JSON to generate system diagrams.
                 </p>
               </div>

@@ -5,7 +5,7 @@ export interface Route {
   readOnly: boolean;
 }
 
-const NAVIGATE_EVENT = 'orgflow:navigate';
+const NAVIGATE_EVENT = 'flowforge:navigate';
 
 function parseRoute(): Route {
   const match = /^\/board\/([^/]+)\/?$/.exec(window.location.pathname);

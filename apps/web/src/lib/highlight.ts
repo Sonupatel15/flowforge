@@ -1,4 +1,4 @@
-import type { ConnectionEdge, EdgeType, NodeCategory, RoleNode, StoryStep } from '@orgflow/shared';
+import type { ConnectionEdge, EdgeType, NodeCategory, RoleNode, StoryStep } from '@flowforge/shared';
 
 export type FocusMode = 'neighbors' | 'upstream';
 

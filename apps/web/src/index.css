@@ -116,13 +116,13 @@
   transition: opacity 200ms ease;
 }
 
-.orgflow-layout-animating .react-flow__node {
+.flowforge-layout-animating .react-flow__node {
   transition:
     transform 450ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 200ms ease;
 }
 
-.react-flow__handle.orgflow-handle {
+.react-flow__handle.flowforge-handle {
   width: 14px;
   height: 14px;
   border: 2.5px solid hsl(var(--card));
@@ -136,40 +136,40 @@
     box-shadow 150ms ease;
 }
 
-.react-flow__handle.orgflow-handle:hover {
+.react-flow__handle.flowforge-handle:hover {
   opacity: 1;
   transform: scale(1.3);
   box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
 }
 
-.react-flow__node:hover .react-flow__handle.orgflow-handle,
-.react-flow__node.selected .react-flow__handle.orgflow-handle,
-.react-flow.connecting .react-flow__handle.orgflow-handle,
-.orgflow-connect-mode .react-flow__handle.orgflow-handle {
+.react-flow__node:hover .react-flow__handle.flowforge-handle,
+.react-flow__node.selected .react-flow__handle.flowforge-handle,
+.react-flow.connecting .react-flow__handle.flowforge-handle,
+.flowforge-connect-mode .react-flow__handle.flowforge-handle {
   opacity: 1;
 }
 
-.orgflow-connect-mode .react-flow__node {
+.flowforge-connect-mode .react-flow__node {
   cursor: crosshair;
 }
 
-.orgflow-readonly .react-flow__handle.orgflow-handle {
+.flowforge-readonly .react-flow__handle.flowforge-handle {
   display: none;
 }
 
-@keyframes orgflow-dash {
+@keyframes flowforge-dash {
   to {
     stroke-dashoffset: -24;
   }
 }
 
-.orgflow-edge-animated {
+.flowforge-edge-animated {
   stroke-dasharray: 8 4;
-  animation: orgflow-dash 0.8s linear infinite;
+  animation: flowforge-dash 0.8s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orgflow-edge-animated {
+  .flowforge-edge-animated {
     animation: none;
   }
 }
@@ -178,7 +178,7 @@
 .scene-tooltip {
   font-family: inherit !important;
 }
-.orgflow-3d-tooltip {
+.flowforge-3d-tooltip {
   max-width: 260px;
   padding: 6px 10px;
   border-radius: 8px;
@@ -188,7 +188,7 @@
   line-height: 1.4;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
 }
-.orgflow-3d-tooltip strong {
+.flowforge-3d-tooltip strong {
   display: block;
   font-size: 13px;
 }
@@ -212,16 +212,16 @@
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
-.orgflow-sketch-mode .react-flow__node {
+.flowforge-sketch-mode .react-flow__node {
   font-family: 'Patrick Hand', 'Virgil', 'Segoe Print', cursive, sans-serif;
 }
 
-.orgflow-sketch-mode .orgflow-shape-surface {
+.flowforge-sketch-mode .flowforge-shape-surface {
   border-radius: 14px 10px 16px 11px / 11px 15px 10px 14px !important;
   box-shadow: 3px 3px 0px hsl(var(--foreground) / 0.14) !important;
 }
 
-.orgflow-sketch-mode .react-flow__edge-path {
+.flowforge-sketch-mode .react-flow__edge-path {
   stroke-linecap: round;
   stroke-linejoin: round;
 }

@@ -3,7 +3,7 @@ import {
   CreateCommentInputSchema,
   UpdateBoardInputSchema,
   UpdateCommentInputSchema,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import { Router } from 'express';
 
 import type { EventHub } from '../events.js';

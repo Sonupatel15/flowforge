@@ -1,5 +1,5 @@
-import type { ConnectionEdge, RoleNode } from '@orgflow/shared';
-import { EDGE_TYPE_META, resolveNodeColor } from '@orgflow/shared';
+import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
+import { EDGE_TYPE_META, resolveNodeColor } from '@flowforge/shared';
 import { AnimatePresence } from 'framer-motion';
 import { Orbit, RotateCcw } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -355,10 +355,10 @@ export default function Graph3D({ theme }: Graph3DProps): React.JSX.Element {
         rendererConfig={{ preserveDrawingBuffer: true, antialias: true, alpha: false }}
         nodeThreeObject={buildNodeObject}
         nodeLabel={(node) =>
-          `<div class="orgflow-3d-tooltip"><strong>${escapeHtml(node.role.title)}</strong>${escapeHtml(node.role.oneLiner)}</div>`
+          `<div class="flowforge-3d-tooltip"><strong>${escapeHtml(node.role.title)}</strong>${escapeHtml(node.role.oneLiner)}</div>`
         }
         linkLabel={(link) =>
-          `<div class="orgflow-3d-tooltip"><strong>${escapeHtml(link.connection.label || 'Connection')}</strong>${escapeHtml(link.connection.whatFlows || 'No details yet')}</div>`
+          `<div class="flowforge-3d-tooltip"><strong>${escapeHtml(link.connection.label || 'Connection')}</strong>${escapeHtml(link.connection.whatFlows || 'No details yet')}</div>`
         }
         linkColor={linkColor}
         linkWidth={linkWidth}

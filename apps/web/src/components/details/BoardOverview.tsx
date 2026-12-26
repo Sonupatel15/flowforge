@@ -1,4 +1,4 @@
-import { CATEGORY_META, EDGE_TYPE_META } from '@orgflow/shared';
+import { CATEGORY_META, EDGE_TYPE_META } from '@flowforge/shared';
 import { Lightbulb, Table2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 

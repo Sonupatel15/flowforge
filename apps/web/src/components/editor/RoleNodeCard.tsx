@@ -1,4 +1,4 @@
-import { CATEGORY_META, NODE_SHAPE_META, resolveNodeColor } from '@orgflow/shared';
+import { CATEGORY_META, NODE_SHAPE_META, resolveNodeColor } from '@flowforge/shared';
 import { Handle, type NodeProps, NodeResizer, Position } from '@xyflow/react';
 import {
   ArrowDownToLine,
@@ -334,7 +334,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       id={handle.id}
       type="source"
       position={handle.position}
-      className="orgflow-handle"
+      className="flowforge-handle"
       isConnectable={!readOnly}
       title="Drag to another node to link, or drop on empty space to create & link"
     />
@@ -428,7 +428,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative overflow-hidden rounded-xl border bg-card shadow-sm transition-[box-shadow,opacity] duration-200',
+          'flowforge-shape-surface group relative overflow-hidden rounded-xl border bg-card shadow-sm transition-[box-shadow,opacity] duration-200',
           commonRing,
         )}
         style={{ width, height: height ?? defaultSize.defaultHeight, opacity: opacity / 100 }}
@@ -458,7 +458,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative flex flex-col overflow-hidden rounded-xl border bg-slate-950 text-slate-100 shadow-md transition-[box-shadow,opacity] duration-200',
+          'flowforge-shape-surface group relative flex flex-col overflow-hidden rounded-xl border bg-slate-950 text-slate-100 shadow-md transition-[box-shadow,opacity] duration-200',
           commonRing,
         )}
         style={{
@@ -510,7 +510,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity] duration-200',
+          'flowforge-shape-surface group relative overflow-hidden rounded-xl border bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity] duration-200',
           commonRing,
         )}
         style={{
@@ -574,7 +574,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative rounded-2xl transition-[box-shadow,opacity] duration-200',
+          'flowforge-shape-surface group relative rounded-2xl transition-[box-shadow,opacity] duration-200',
           commonRing,
         )}
         style={{
@@ -607,7 +607,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative flex flex-col rounded-lg border p-3.5 shadow-[0_6px_18px_-6px_rgba(0,0,0,0.22)] transition-[box-shadow,opacity,transform] duration-200 hover:shadow-[0_10px_24px_-6px_rgba(0,0,0,0.28)]',
+          'flowforge-shape-surface group relative flex flex-col rounded-lg border p-3.5 shadow-[0_6px_18px_-6px_rgba(0,0,0,0.22)] transition-[box-shadow,opacity,transform] duration-200 hover:shadow-[0_10px_24px_-6px_rgba(0,0,0,0.28)]',
           (reactionEntries.length > 0 || hasSysMeta) && 'pb-5',
           selected && 'shadow-lg ring-2 ring-primary',
           isConnectSource && 'shadow-lg ring-2 ring-emerald-500 ring-offset-2 ring-offset-background',
@@ -902,7 +902,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     return (
       <div
         className={cn(
-          'orgflow-shape-surface group relative flex items-center justify-center bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity] duration-200 hover:shadow-md',
+          'flowforge-shape-surface group relative flex items-center justify-center bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity] duration-200 hover:shadow-md',
           shape === 'rectangle' && 'rounded-xl px-3.5 py-2.5',
           shape === 'pill' && 'rounded-full px-5 py-2',
           shape === 'circle' && 'rounded-full p-3 text-center',
@@ -948,7 +948,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   return (
     <div
       className={cn(
-        'orgflow-shape-surface group relative rounded-xl border bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity,transform] duration-200',
+        'flowforge-shape-surface group relative rounded-xl border bg-card text-card-foreground shadow-sm transition-[box-shadow,opacity,transform] duration-200',
         'hover:shadow-md',
         commonRing,
       )}

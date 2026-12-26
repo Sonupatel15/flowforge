@@ -47,7 +47,7 @@ importers:
 
   apps/server:
     dependencies:
-      '@orgflow/shared':
+      '@flowforge/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       better-sqlite3:
@@ -99,7 +99,7 @@ importers:
       '@dagrejs/dagre':
         specifier: ^3.1.5
         version: 3.1.5
-      '@orgflow/shared':
+      '@flowforge/shared':
         specifier: workspace:*
         version: link:../../packages/shared
       '@radix-ui/react-dialog':

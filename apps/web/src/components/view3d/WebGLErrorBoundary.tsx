@@ -24,7 +24,7 @@ export class WebGLErrorBoundary extends Component<
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.warn('[orgflow] 3D view failed to start:', error.message, info.componentStack);
+    console.warn('[flowforge] 3D view failed to start:', error.message, info.componentStack);
   }
 
   override render(): ReactNode {

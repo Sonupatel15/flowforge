@@ -1,4 +1,4 @@
-import { resolveEdgeColor, resolveNodeColor } from '@orgflow/shared';
+import { resolveEdgeColor, resolveNodeColor } from '@flowforge/shared';
 import {
   applyNodeChanges,
   Background,
@@ -953,9 +953,9 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       ref={wrapperRef}
       className={cn(
         'relative h-full w-full',
-        readOnly && 'orgflow-readonly',
-        isConnectTool && 'orgflow-connect-mode',
-        sketchMode && 'orgflow-sketch-mode',
+        readOnly && 'flowforge-readonly',
+        isConnectTool && 'flowforge-connect-mode',
+        sketchMode && 'flowforge-sketch-mode',
         isLaserTool && 'cursor-crosshair',
       )}
       onDoubleClick={handleDoubleClick}

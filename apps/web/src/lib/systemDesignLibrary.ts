@@ -1,4 +1,4 @@
-import type { CreateBoardInput, NodeCategory, NodeShape } from '@orgflow/shared';
+import type { CreateBoardInput, NodeCategory, NodeShape } from '@flowforge/shared';
 
 export type StencilGroup =
   | 'shapes'

@@ -1,4 +1,4 @@
-import { resolveNodeColor } from '@orgflow/shared';
+import { resolveNodeColor } from '@flowforge/shared';
 import { Search } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -8,8 +8,8 @@ import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 
 const MAX_RESULTS = 8;
-export const SEARCH_INPUT_ID = 'orgflow-search';
-const RESULTS_ID = 'orgflow-search-results';
+export const SEARCH_INPUT_ID = 'flowforge-search';
+const RESULTS_ID = 'flowforge-search-results';
 
 export function SearchBox(): React.JSX.Element {
   const nodes = useGraphStore((state) => state.nodes);

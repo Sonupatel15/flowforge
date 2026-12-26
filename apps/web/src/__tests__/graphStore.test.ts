@@ -1,4 +1,4 @@
-import type { Board } from '@orgflow/shared';
+import type { Board } from '@flowforge/shared';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 

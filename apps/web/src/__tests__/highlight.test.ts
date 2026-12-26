@@ -1,4 +1,4 @@
-import type { ConnectionEdge } from '@orgflow/shared';
+import type { ConnectionEdge } from '@flowforge/shared';
 import { describe, expect, it } from 'vitest';
 
 import { computeHighlight } from '@/lib/highlight';

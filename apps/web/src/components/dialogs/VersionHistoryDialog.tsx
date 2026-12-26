@@ -1,4 +1,4 @@
-import type { BoardVersion } from '@orgflow/shared';
+import type { BoardVersion } from '@flowforge/shared';
 import { History, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
