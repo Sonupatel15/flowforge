@@ -250,14 +250,14 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Sheets &amp; Workbook</DropdownMenuLabel>
           <DropdownMenuItem onSelect={exportBoardJson}>
-            <FileJson /> Export current sheet (.orgflow.json)
+            <FileJson /> Export current sheet (.flowforge.json)
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void exportWorkbookJson()}>
             <FolderArchive /> Export all sheets workbook (.json)
           </DropdownMenuItem>
           {!readOnly && (
             <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-              <Upload /> Import (.orgflow.json / .excalidraw / .drawio / .mmd)…
+              <Upload /> Import (.flowforge.json / .excalidraw / .drawio / .mmd)…
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />

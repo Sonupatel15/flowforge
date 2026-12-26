@@ -1,0 +1,471 @@
+import type { Story, StoryStep } from '@orgflow/shared';
+import { ArrowDown, ArrowUp, ArrowUpToLine, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
+
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { saveStories, startPresentation } from '@/lib/actions';
+import {
+  buildCyclePreviewStory,
+  PREVIEW_CYCLE_META,
+  type PreviewCyclePreset,
+} from '@/lib/flowAnalysis';
+import { cn, createId } from '@/lib/utils';
+import { useGraphStore } from '@/store/graphStore';
+import { useUiStore } from '@/store/uiStore';
+
+function encodeTarget(step: Pick<StoryStep, 'targetType' | 'targetId'>): string {
+  return `${step.targetType}:${step.targetId}`;
+}
+
+function decodeTarget(value: string): Pick<StoryStep, 'targetType' | 'targetId'> {
+  const separator = value.indexOf(':');
+  const targetType = value.slice(0, separator) === 'edge' ? 'edge' : 'node';
+  return { targetType, targetId: value.slice(separator + 1) };
+}
+
+function moveItem<T>(items: T[], from: number, to: number): T[] {
+  if (to < 0 || to >= items.length) {
+    return items;
+  }
+  const copy = [...items];
+  const [moved] = copy.splice(from, 1);
+  copy.splice(to, 0, moved);
+  return copy;
+}
+
+export function StoryEditorDialog(): React.JSX.Element {
+  const open = useUiStore((state) => state.storyEditorOpen);
+  const setOpen = useUiStore((state) => state.setStoryEditorOpen);
+  const nodes = useGraphStore((state) => state.nodes);
+  const edges = useGraphStore((state) => state.edges);
+  const selection = useGraphStore((state) => state.selection);
+
+  const [draft, setDraft] = useState<Story[]>([]);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [cyclePreset, setCyclePreset] = useState<PreviewCyclePreset>('complete');
+  const [firstRoleId, setFirstRoleId] = useState<string>('');
+  const stepListRef = useRef<HTMLOListElement>(null);
+
+  /* Start from the saved stories each time the dialog opens; later store updates must not wipe edits in progress. */
+  useEffect(() => {
+    if (open) {
+      const savedStories = useGraphStore.getState().stories;
+      setDraft(savedStories);
+      setActiveId(savedStories[0]?.id ?? null);
+    }
+  }, [open]);
+
+  const nodeTitles = useMemo(() => new Map(nodes.map((node) => [node.id, node.title])), [nodes]);
+  const edgeIds = useMemo(() => new Set(edges.map((edge) => edge.id)), [edges]);
+  const activeStory = draft.find((story) => story.id === activeId) ?? null;
+  const startRoleId = nodeTitles.has(firstRoleId) ? firstRoleId : '';
+
+  function targetExists(step: Pick<StoryStep, 'targetType' | 'targetId'>): boolean {
+    return step.targetType === 'node' ? nodeTitles.has(step.targetId) : edgeIds.has(step.targetId);
+  }
+
+  function scrollStepsToEnd(): void {
+    window.requestAnimationFrame(() => {
+      const list = stepListRef.current;
+      list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
+    });
+  }
+
+  function edgeName(edgeId: string): string {
+    const edge = edges.find((candidate) => candidate.id === edgeId);
+    if (!edge) {
+      return 'Missing connection';
+    }
+    const from = nodeTitles.get(edge.source) ?? '?';
+    const to = nodeTitles.get(edge.target) ?? '?';
+    return `${from} → ${to}${edge.label ? ` (${edge.label})` : ''}`;
+  }
+
+  function updateActive(update: (story: Story) => Story): void {
+    setDraft((current) => current.map((story) => (story.id === activeId ? update(story) : story)));
+  }
+
+  function addStory(): void {
+    const story: Story = { id: createId(), name: `Story ${draft.length + 1}`, steps: [] };
+    setDraft((current) => [...current, story]);
+    setActiveId(story.id);
+  }
+
+  function deleteActiveStory(): void {
+    const remaining = draft.filter((story) => story.id !== activeId);
+    setDraft(remaining);
+    setActiveId(remaining[0]?.id ?? null);
+  }
+
+  function addStep(target?: Pick<StoryStep, 'targetType' | 'targetId'>): void {
+    const fallbackTarget = nodes[0] ? { targetType: 'node' as const, targetId: nodes[0].id } : null;
+    const chosen = target ?? fallbackTarget;
+    if (!chosen) {
+      return;
+    }
+    let title = '';
+    if (chosen.targetType === 'node') {
+      title = nodeTitles.get(chosen.targetId) ?? '';
+    } else {
+      title = edges.find((edge) => edge.id === chosen.targetId)?.label ?? '';
+    }
+    updateActive((story) => ({
+      ...story,
+      steps: [...story.steps, { id: createId(), ...chosen, title, caption: '' }],
+    }));
+    scrollStepsToEnd();
+  }
+
+  function updateStep(stepId: string, patch: Partial<StoryStep>): void {
+    updateActive((story) => ({
+      ...story,
+      steps: story.steps.map((step) => (step.id === stepId ? { ...step, ...patch } : step)),
+    }));
+  }
+
+  function generateFromCycle(): void {
+    const generated = buildCyclePreviewStory(nodes, edges, cyclePreset, startRoleId || undefined);
+    if (generated.steps.length === 0) {
+      toast.info('No matching roles or connections found for this cycle yet.');
+      return;
+    }
+    const stepsWithIds = generated.steps.map((step) => ({ ...step, id: createId() }));
+    if (activeStory) {
+      updateActive((story) => ({
+        ...story,
+        name: story.name.startsWith('Story ') ? generated.name : story.name,
+        steps: stepsWithIds,
+      }));
+    } else {
+      const story: Story = { id: createId(), name: generated.name, steps: stepsWithIds };
+      setDraft((current) => [...current, story]);
+      setActiveId(story.id);
+    }
+  }
+
+  const selectedTarget = (() => {
+    if (selection.nodeIds.length === 1) {
+      return { targetType: 'node' as const, targetId: selection.nodeIds[0] };
+    }
+    if (selection.edgeIds.length === 1) {
+      return { targetType: 'edge' as const, targetId: selection.edgeIds[0] };
+    }
+    return null;
+  })();
+
+  const hasInvalidStory = draft.some((story) => !story.name.trim());
+
+  async function handleSave(andPresent: boolean): Promise<void> {
+    setIsSaving(true);
+    const saved = await saveStories(draft.map((story) => ({ ...story, name: story.name.trim() })));
+    setIsSaving(false);
+    if (!saved) {
+      return;
+    }
+    setOpen(false);
+    if (andPresent && activeId) {
+      startPresentation(activeId);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>Preview Order &amp; Stories</DialogTitle>
+          <DialogDescription>
+            Choose a cycle (complete board, bug cycle, new feature cycle, or revenue cycle), pick
+            which role comes first, and arrange steps in any order for your preview.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="grid gap-2 rounded-lg border bg-muted/35 p-3 sm:grid-cols-[1fr_1fr_auto]">
+          <div className="space-y-1">
+            <label
+              htmlFor="preview-cycle-select"
+              className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Cycle preset
+            </label>
+            <NativeSelect
+              id="preview-cycle-select"
+              value={cyclePreset}
+              onChange={(event) => setCyclePreset(event.target.value as PreviewCyclePreset)}
+              className="h-8 text-xs"
+            >
+              {(['complete', 'feature', 'bug', 'revenue'] as const).map((preset) => (
+                <option key={preset} value={preset}>
+                  {PREVIEW_CYCLE_META[preset].label}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="preview-start-role"
+              className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Which role comes first
+            </label>
+            <NativeSelect
+              id="preview-start-role"
+              value={startRoleId}
+              onChange={(event) => setFirstRoleId(event.target.value)}
+              className="h-8 text-xs"
+            >
+              <option value="">Auto (entry roles)</option>
+              {nodes.map((node) => (
+                <option key={node.id} value={node.id}>
+                  {node.title}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="h-8 w-full gap-1.5 text-xs"
+              disabled={nodes.length === 0}
+              onClick={generateFromCycle}
+            >
+              <Sparkles className="size-3.5" /> Generate flow
+            </Button>
+          </div>
+        </div>
+
+        <div className="grid min-h-[380px] gap-4 md:grid-cols-[220px_1fr]">
+          <div className="space-y-2 border-b pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-4">
+            <ul className="space-y-1" aria-label="Stories">
+              {draft.map((story) => (
+                <li key={story.id}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveId(story.id)}
+                    className={cn(
+                      'w-full truncate rounded-md px-3 py-2 text-left text-sm hover:bg-accent',
+                      story.id === activeId && 'bg-primary/10 font-medium text-primary',
+                    )}
+                  >
+                    {story.name || 'Untitled story'}
+                    <span className="ml-1 text-xs text-muted-foreground">
+                      ({story.steps.length})
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <Button variant="outline" size="sm" className="w-full" onClick={addStory}>
+              <Plus /> New story
+            </Button>
+          </div>
+
+          {activeStory ? (
+            <div className="min-w-0 space-y-3">
+              <div className="flex gap-2">
+                <Input
+                  aria-label="Story name"
+                  value={activeStory.name}
+                  maxLength={200}
+                  onChange={(event) =>
+                    updateActive((story) => ({ ...story, name: event.target.value }))
+                  }
+                  className={cn(!activeStory.name.trim() && 'border-destructive')}
+                />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={deleteActiveStory}
+                  aria-label="Delete story"
+                >
+                  <Trash2 className="text-destructive" />
+                </Button>
+              </div>
+
+              <ol ref={stepListRef} className="max-h-[46vh] space-y-2 overflow-y-auto pr-1">
+                {activeStory.steps.length === 0 && (
+                  <li className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+                    No steps yet. Add the first step below.
+                  </li>
+                )}
+                {activeStory.steps.map((step, index) => {
+                  const isMissingTarget = !targetExists(step);
+                  return (
+                    <li key={step.id} className="space-y-2 rounded-lg border bg-card p-3">
+                      <div className="flex items-center gap-2">
+                        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+                          {index + 1}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <NativeSelect
+                            aria-label={`Step ${index + 1} target`}
+                            value={encodeTarget(step)}
+                            onChange={(event) =>
+                              updateStep(step.id, decodeTarget(event.target.value))
+                            }
+                            className={cn('h-8 text-xs', isMissingTarget && 'border-destructive')}
+                          >
+                            {isMissingTarget && (
+                              <option value={encodeTarget(step)} disabled>
+                                {step.targetType === 'node' ? 'Deleted role' : 'Deleted connection'}{' '}
+                                (skipped when presenting)
+                              </option>
+                            )}
+                            <optgroup label="Roles">
+                              {nodes.map((node) => (
+                                <option key={node.id} value={`node:${node.id}`}>
+                                  {node.title}
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Connections">
+                              {edges.map((edge) => (
+                                <option key={edge.id} value={`edge:${edge.id}`}>
+                                  {edgeName(edge.id)}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </NativeSelect>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Make first step"
+                          title="Make first step"
+                          disabled={index === 0}
+                          onClick={() =>
+                            updateActive((story) => ({
+                              ...story,
+                              steps: moveItem(story.steps, index, 0),
+                            }))
+                          }
+                        >
+                          <ArrowUpToLine />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Move step up"
+                          disabled={index === 0}
+                          onClick={() =>
+                            updateActive((story) => ({
+                              ...story,
+                              steps: moveItem(story.steps, index, index - 1),
+                            }))
+                          }
+                        >
+                          <ArrowUp />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Move step down"
+                          disabled={index === activeStory.steps.length - 1}
+                          onClick={() =>
+                            updateActive((story) => ({
+                              ...story,
+                              steps: moveItem(story.steps, index, index + 1),
+                            }))
+                          }
+                        >
+                          <ArrowDown />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label="Remove step"
+                          onClick={() =>
+                            updateActive((story) => ({
+                              ...story,
+                              steps: story.steps.filter((candidate) => candidate.id !== step.id),
+                            }))
+                          }
+                        >
+                          <Trash2 />
+                        </Button>
+                      </div>
+                      <Input
+                        aria-label={`Step ${index + 1} title`}
+                        placeholder="Step title, e.g. Support raises a bug"
+                        value={step.title}
+                        maxLength={200}
+                        onChange={(event) => updateStep(step.id, { title: event.target.value })}
+                        className="h-8"
+                      />
+                      <Textarea
+                        aria-label={`Step ${index + 1} caption`}
+                        placeholder="What should the audience understand at this step?"
+                        value={step.caption}
+                        maxLength={2000}
+                        rows={2}
+                        onChange={(event) => updateStep(step.id, { caption: event.target.value })}
+                      />
+                    </li>
+                  );
+                })}
+              </ol>
+
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => addStep()}
+                  disabled={nodes.length === 0}
+                >
+                  <Plus /> Add step
+                </Button>
+                {selectedTarget && (
+                  <Button variant="outline" size="sm" onClick={() => addStep(selectedTarget)}>
+                    <Plus /> Add current selection
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center rounded-lg border border-dashed p-8 text-sm text-muted-foreground">
+              Create a story to get started.
+            </div>
+          )}
+        </div>
+
+        <DialogFooter className="flex-wrap items-center">
+          {hasInvalidStory && (
+            <p className="mr-auto text-xs text-destructive" role="alert">
+              Every story needs a name before saving.
+            </p>
+          )}
+          <Button variant="ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            variant="outline"
+            disabled={isSaving || hasInvalidStory}
+            onClick={() => void handleSave(false)}
+          >
+            Save
+          </Button>
+          <Button
+            disabled={isSaving || hasInvalidStory || !activeStory || activeStory.steps.length === 0}
+            onClick={() => void handleSave(true)}
+          >
+            <Play /> Save &amp; present
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

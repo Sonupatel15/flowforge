@@ -1,8 +1,8 @@
-import type { Board, CreateBoardInput } from '@orgflow/shared';
+import type { Board, CreateBoardInput } from '@flowforge/shared';
 
 import type { BoardRepository } from './repository.js';
 
-const SEED_ACTOR = 'OrgFlow';
+const SEED_ACTOR = 'FlowForge';
 
 /** Default "Org Overview" board. Ids here are local keys; the repository replaces them with UUIDs. */
 export function buildSeedBoard(): CreateBoardInput {

@@ -5,7 +5,7 @@ import {
   resolveEdgeColor,
   resolveNodeColor,
   type RoleNode,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 
 function escapeXml(value: string): string {
   return value
@@ -95,7 +95,7 @@ export function buildDrawioExport(board: {
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<mxfile host="FlowForge" modified="${new Date().toISOString()}" version="24.0.0">`,
-    `  <diagram name="${escapeXml(board.name)}" id="orgflow-sheet">`,
+    `  <diagram name="${escapeXml(board.name)}" id="flowforge-sheet">`,
     '    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="16" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900">',
     '      <root>',
     ...cells,

@@ -1,4 +1,4 @@
-import { resolveNodeColor } from '@orgflow/shared';
+import { resolveNodeColor } from '@flowforge/shared';
 import { ArrowRight, Copy, Download, GitBranch, Table2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';

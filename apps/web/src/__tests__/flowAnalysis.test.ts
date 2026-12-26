@@ -1,4 +1,4 @@
-import type { ConnectionEdge, RoleNode } from '@orgflow/shared';
+import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
 import { describe, expect, it } from 'vitest';
 
 import {

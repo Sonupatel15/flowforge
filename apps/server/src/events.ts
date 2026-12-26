@@ -1,4 +1,4 @@
-import type { BoardEvent } from '@orgflow/shared';
+import type { BoardEvent } from '@flowforge/shared';
 import type { Response } from 'express';
 
 const HEARTBEAT_MS = 25_000;

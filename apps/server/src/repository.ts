@@ -15,8 +15,8 @@ import type {
   UpdateCommentInput,
   UpdateEdgeInput,
   UpdateNodeInput,
-} from '@orgflow/shared';
-import { DEFAULT_NODE_ICON } from '@orgflow/shared';
+} from '@flowforge/shared';
+import { DEFAULT_NODE_ICON } from '@flowforge/shared';
 
 import type { SqliteDatabase } from './db.js';
 import { HttpError, notFound } from './errors.js';

@@ -1,4 +1,4 @@
-import type { Position } from '@orgflow/shared';
+import type { Position } from '@flowforge/shared';
 
 import type { NodeSize } from './layout';
 

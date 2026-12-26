@@ -313,7 +313,7 @@ export const UpdateBoardInputSchema = z
 
 /** Shape of an exported board JSON file. */
 export const BoardExportSchema = z.object({
-  format: z.literal('orgflow-board'),
+  format: z.literal('flowforge-board'),
   version: z.literal(1),
   exportedAt: z.string(),
   board: CreateBoardInputSchema,
@@ -321,7 +321,7 @@ export const BoardExportSchema = z.object({
 
 /** Shape of an exported multi-sheet workbook JSON file. */
 export const WorkbookExportSchema = z.object({
-  format: z.literal('orgflow-workbook'),
+  format: z.literal('flowforge-workbook'),
   version: z.literal(1),
   exportedAt: z.string(),
   boards: z.array(CreateBoardInputSchema).min(1).max(200),

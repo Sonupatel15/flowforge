@@ -7,7 +7,7 @@ import {
   NODE_CATEGORIES,
   type NodeCategory,
   type Position,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import { ArrowDownToLine, ArrowUpFromLine, Plus, Sparkles } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';

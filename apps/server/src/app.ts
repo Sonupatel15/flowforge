@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { ApiErrorBody } from '@orgflow/shared';
+import type { ApiErrorBody } from '@flowforge/shared';
 import cors from 'cors';
 import express, { type ErrorRequestHandler, type Express } from 'express';
 import { ZodError } from 'zod';
@@ -39,7 +39,7 @@ const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => 
     res.status(400).json({ error: 'Request body is not valid JSON.' } satisfies ApiErrorBody);
     return;
   }
-  console.error('[orgflow] Unexpected error:', error);
+  console.error('[flowforge] Unexpected error:', error);
   res.status(500).json({ error: 'Something went wrong on the server.' } satisfies ApiErrorBody);
 };
 

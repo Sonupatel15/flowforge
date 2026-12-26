@@ -20,7 +20,7 @@ import {
   type StrokeStyle,
   TEXT_ALIGNS,
   type TextAlign,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import {
   AlignCenter,
   AlignLeft,

@@ -1,4 +1,4 @@
-import { type ConnectionEdge, EDGE_TYPE_META, type RoleNode } from '@orgflow/shared';
+import { type ConnectionEdge, EDGE_TYPE_META, type RoleNode } from '@flowforge/shared';
 import { ArrowLeft, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 import { revealEdge, revealNode } from '@/lib/actions';

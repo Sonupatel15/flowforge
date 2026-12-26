@@ -10,7 +10,7 @@ repo.deleteEverything();
 const board = seedDatabase(repo);
 db.close();
 
-console.log(`[orgflow] Database reset: ${config.dbPath}`);
+console.log(`[flowforge] Database reset: ${config.dbPath}`);
 console.log(
-  `[orgflow] Seeded "${board.name}" with ${board.nodes.length} roles and ${board.edges.length} connections.`,
+  `[flowforge] Seeded "${board.name}" with ${board.nodes.length} roles and ${board.edges.length} connections.`,
 );

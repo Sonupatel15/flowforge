@@ -1,5 +1,5 @@
-import type { RoleNode } from '@orgflow/shared';
-import { resolveNodeColor } from '@orgflow/shared';
+import type { RoleNode } from '@flowforge/shared';
+import { resolveNodeColor } from '@flowforge/shared';
 import { motion } from 'framer-motion';
 import { Crosshair, PanelRightOpen, X } from 'lucide-react';
 

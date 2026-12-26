@@ -6,7 +6,7 @@ import {
   NODE_SHAPE_META,
   NODE_SHAPES,
   type NodeShape,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import {
   Camera,
   Copy,

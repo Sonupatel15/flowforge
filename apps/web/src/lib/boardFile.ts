@@ -1,5 +1,5 @@
-import type { Board, BoardExport, CreateBoardInput, WorkbookExport } from '@orgflow/shared';
-import { BoardExportSchema, CreateBoardInputSchema, WorkbookExportSchema } from '@orgflow/shared';
+import type { Board, BoardExport, CreateBoardInput, WorkbookExport } from '@flowforge/shared';
+import { BoardExportSchema, CreateBoardInputSchema, WorkbookExportSchema } from '@flowforge/shared';
 
 import { isExcalidrawFile, parseExcalidrawFile } from './excalidrawInterop';
 
@@ -7,7 +7,7 @@ export function buildBoardExport(
   board: Pick<Board, 'name' | 'description' | 'stories' | 'comments' | 'nodes' | 'edges'>,
 ): BoardExport {
   return {
-    format: 'orgflow-board',
+    format: 'flowforge-board',
     version: 1,
     exportedAt: new Date().toISOString(),
     board: {
@@ -23,7 +23,7 @@ export function buildBoardExport(
 
 export function buildWorkbookExport(boards: Board[]): WorkbookExport {
   return {
-    format: 'orgflow-workbook',
+    format: 'flowforge-workbook',
     version: 1,
     exportedAt: new Date().toISOString(),
     boards: boards.map((board) => ({
@@ -38,8 +38,8 @@ export function buildWorkbookExport(boards: Board[]): WorkbookExport {
 }
 
 /**
- * Accepts an OrgFlow sheet (.orgflow.json), a raw board object, a multi-sheet workbook
- * (.orgflow-workbook.json), or an Excalidraw file (.excalidraw), returning one or more sheets.
+ * Accepts an FlowForge sheet (.flowforge.json), a raw board object, a multi-sheet workbook
+ * (.flowforge-workbook.json), or an Excalidraw file (.excalidraw), returning one or more sheets.
  */
 export function parseImportFile(text: string, filename = 'Imported Sheet'): CreateBoardInput[] {
   let raw: unknown;
@@ -71,7 +71,7 @@ export function parseImportFile(text: string, filename = 'Imported Sheet'): Crea
 
   const issue = asExport.error.issues[0];
   const where = issue?.path.length ? ` (at ${issue.path.join('.')})` : '';
-  throw new Error(`Unsupported file format${where}. Expected .orgflow.json or .excalidraw.`);
+  throw new Error(`Unsupported file format${where}. Expected .flowforge.json or .excalidraw.`);
 }
 
 export function parseBoardFile(text: string): CreateBoardInput {

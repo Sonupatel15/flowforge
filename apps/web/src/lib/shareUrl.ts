@@ -1,4 +1,4 @@
-import type { CreateBoardInput } from '@orgflow/shared';
+import type { CreateBoardInput } from '@flowforge/shared';
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';

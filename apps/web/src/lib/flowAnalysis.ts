@@ -1,4 +1,4 @@
-import type { ConnectionEdge, EdgeType, RoleNode, Story, StoryStep } from '@orgflow/shared';
+import type { ConnectionEdge, EdgeType, RoleNode, Story, StoryStep } from '@flowforge/shared';
 
 export type PreviewCyclePreset = 'complete' | 'bug' | 'feature' | 'revenue';
 

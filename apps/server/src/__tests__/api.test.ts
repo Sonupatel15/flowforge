@@ -1,4 +1,4 @@
-import type { Board, BoardSummary, ConnectionEdge, RoleNode } from '@orgflow/shared';
+import type { Board, BoardSummary, ConnectionEdge, RoleNode } from '@flowforge/shared';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 

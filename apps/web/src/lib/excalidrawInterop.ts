@@ -6,7 +6,7 @@ import {
   resolveEdgeColor,
   resolveNodeColor,
   type RoleNode,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 
 interface ExcalidrawElement {
   id: string;
@@ -350,7 +350,7 @@ export function buildExcalidrawExport(
   return {
     type: 'excalidraw',
     version: 2,
-    source: 'https://orgflow.app',
+    source: 'https://flowforge.app',
     elements,
     appState: {
       gridSize: 16,

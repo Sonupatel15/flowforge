@@ -5,7 +5,7 @@ import {
   type NodeCategory,
   resolveEdgeColor,
   resolveNodeColor,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import { Check, ImagePlus, Search, Trash2 } from 'lucide-react';
 import { type ChangeEvent, useRef, useState } from 'react';
 import { toast } from 'sonner';

@@ -1,4 +1,4 @@
-import { CATEGORY_META, EDGE_TYPE_META, EDGE_TYPES, NODE_CATEGORIES } from '@orgflow/shared';
+import { CATEGORY_META, EDGE_TYPE_META, EDGE_TYPES, NODE_CATEGORIES } from '@flowforge/shared';
 import {
   Activity,
   ArrowDownWideNarrow,

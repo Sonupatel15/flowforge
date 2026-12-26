@@ -18,7 +18,7 @@ Each standalone web application lives in its own repository rather than inside t
 | Repository | Stack | Hosting target | Public URL |
 | --- | --- | --- | --- |
 | Portfolio (`sonupatel-dev`) | Static Astro 7, plain CSS, `npm` | Cloudflare Workers Static Assets | `https://sonupatel.dev` |
-| FlowForge (`orgflow`) | `pnpm` monorepo, React 18, Vite 6, Tailwind, React Flow, Three.js | Cloudflare Pages (`apps/web/dist`) | `https://flowforge.sonupatel.dev` |
+| FlowForge (`flowforge`) | `pnpm` monorepo, React 18, Vite 6, Tailwind, React Flow, Three.js | Cloudflare Pages (`apps/web/dist`) | `https://flowforge.sonupatel.dev` |
 | Future apps (`app2`, `app3`, ...) | Any stack (React, Vue, Go, Python, etc.) | Independent Cloudflare Pages or Worker/container | `https://<app>.sonupatel.dev` |
 | Future shared backend (optional) | Cloudflare Workers + D1/R2, or Supabase, or Go API | Independent service | `https://api.sonupatel.dev` |
 
@@ -68,7 +68,7 @@ FlowForge is already structured as a `pnpm` workspace with clear boundaries:
 
 In [apps/web/src/lib/api.ts](../apps/web/src/lib/api.ts), `isLocalStorageMode()` checks `import.meta.env.VITE_STORAGE_MODE !== 'server'`.
 
-- **Default production mode (browser-only):** All boards, sheet order, and custom logos are stored locally in IndexedDB (`orgflow-workspace-v1`) with `localStorage` fallbacks inside [apps/web/src/lib/localDb.ts](../apps/web/src/lib/localDb.ts). Visitors can open `flowforge.sonupatel.dev` and work immediately with no account and zero backend cost.
+- **Default production mode (browser-only):** All boards, sheet order, and custom logos are stored locally in IndexedDB (`flowforge-workspace-v1`) with `localStorage` fallbacks inside [apps/web/src/lib/localDb.ts](../apps/web/src/lib/localDb.ts). Visitors can open `flowforge.sonupatel.dev` and work immediately with no account and zero backend cost.
 - **Future cloud sync mode:** The same `api.ts` boundary can route requests to a remote sync API when a user chooses to sign in, without rewriting the canvas or Zustand store.
 
 ---

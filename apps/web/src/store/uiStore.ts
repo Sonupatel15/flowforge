@@ -1,4 +1,4 @@
-import type { EdgeType, NodeCategory, Story } from '@orgflow/shared';
+import type { EdgeType, NodeCategory, Story } from '@flowforge/shared';
 import { create } from 'zustand';
 
 import type { FocusState } from '@/lib/highlight';
@@ -22,16 +22,16 @@ export interface PresentationState {
   customStory?: Story;
 }
 
-const THEME_KEY = 'orgflow:theme';
-const SNAP_KEY = 'orgflow:snapToGrid';
-const BG_KEY = 'orgflow:canvasBackground';
-const ROUTING_KEY = 'orgflow:edgeRouting';
-const CARD_IO_KEY = 'orgflow:showCardIO';
-const CARD_VALUE_KEY = 'orgflow:showCardValue';
-const EDGE_FLOW_KEY = 'orgflow:showEdgeFlow';
-const COMMENTS_KEY = 'orgflow:showComments';
-const SKETCH_KEY = 'orgflow:sketchMode';
-const LIBRARY_KEY = 'orgflow:libraryOpen';
+const THEME_KEY = 'flowforge:theme';
+const SNAP_KEY = 'flowforge:snapToGrid';
+const BG_KEY = 'flowforge:canvasBackground';
+const ROUTING_KEY = 'flowforge:edgeRouting';
+const CARD_IO_KEY = 'flowforge:showCardIO';
+const CARD_VALUE_KEY = 'flowforge:showCardValue';
+const EDGE_FLOW_KEY = 'flowforge:showEdgeFlow';
+const COMMENTS_KEY = 'flowforge:showComments';
+const SKETCH_KEY = 'flowforge:sketchMode';
+const LIBRARY_KEY = 'flowforge:libraryOpen';
 
 function readStoredString<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {

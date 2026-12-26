@@ -33,7 +33,7 @@ pnpm build:web
 npx wrangler pages deploy apps/web/dist --project-name flowforge
 ```
 
-> To import any previously backed-up `.orgflow.json` boards from your local `temp/` folder, click **Export → Import (.orgflow.json / .excalidraw / .mmd)…** in the top bar.
+> To import any previously backed-up `.flowforge.json` boards from your local `temp/` folder, click **Export → Import (.flowforge.json / .excalidraw / .mmd)…** in the top bar.
 
 ---
 
@@ -78,7 +78,7 @@ corepack enable
 pnpm -v
 
 # 3. Unzip the project and go into the folder
-cd C:\path\to\orgflow
+cd C:\path\to\flowforge
 
 # 4. (Optional) create your own settings file
 Copy-Item .env.example .env
@@ -137,7 +137,7 @@ Run all scripts from the repository root.
 | Variable  | Default             | Meaning                                                           |
 | --------- | ------------------- | ----------------------------------------------------------------- |
 | `PORT`    | `4000`              | Port of the API server (and of the app after `pnpm build`)        |
-| `DB_PATH` | `./data/orgflow.db` | SQLite file. Relative paths are resolved from the repository root |
+| `DB_PATH` | `./data/flowforge.db` | SQLite file. Relative paths are resolved from the repository root |
 
 If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `apps/web/vite.config.ts`.
 
@@ -327,7 +327,7 @@ Optional request headers: `X-User-Name` (URI-encoded name used for `createdBy`) 
 ## Folder structure
 
 ```
-orgflow/
+flowforge/
 ├─ apps/
 │  ├─ server/                     Express + better-sqlite3 API
 │  │  └─ src/

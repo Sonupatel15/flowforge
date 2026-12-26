@@ -16,7 +16,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/uiStore';
 
-export const STENCIL_DRAG_MIME = 'application/x-orgflow-stencil';
+export const STENCIL_DRAG_MIME = 'application/x-flowforge-stencil';
 
 export function ComponentLibraryPanel(): React.JSX.Element | null {
   const open = useUiStore((state) => state.libraryOpen);

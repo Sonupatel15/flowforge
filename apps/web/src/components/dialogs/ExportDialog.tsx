@@ -255,7 +255,7 @@ export function ExportDialog(): React.JSX.Element {
                 className="justify-start gap-2"
                 onClick={exportBoardJson}
               >
-                <FileJson className="size-4" /> Current Sheet (.orgflow.json)
+                <FileJson className="size-4" /> Current Sheet (.flowforge.json)
               </Button>
               <Button
                 variant="secondary"

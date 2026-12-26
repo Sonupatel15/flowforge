@@ -1,4 +1,4 @@
-import type { ConnectionEdge, CreateBoardInput, NodeShape, RoleNode } from '@orgflow/shared';
+import type { ConnectionEdge, CreateBoardInput, NodeShape, RoleNode } from '@flowforge/shared';
 
 function sanitizeId(id: string, index: number): string {
   const clean = id.replace(/[^a-zA-Z0-9_]/g, '_');

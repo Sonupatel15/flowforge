@@ -7,7 +7,7 @@ import {
   resolveNodeColor,
   type RoleNode,
   type Story,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 
 import { buildRoleIOMatrix, edgePayloadText } from './flowAnalysis';
 

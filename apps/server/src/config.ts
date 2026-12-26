@@ -11,7 +11,7 @@ export const ROOT_DIR = path.resolve(currentDir, '..', '..', '..');
 dotenv.config({ path: path.join(ROOT_DIR, '.env'), quiet: true });
 
 const DEFAULT_PORT = 4000;
-const DEFAULT_DB_PATH = './data/orgflow.db';
+const DEFAULT_DB_PATH = './data/flowforge.db';
 
 function readPort(): number {
   const rawPort = process.env.PORT;

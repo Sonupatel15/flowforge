@@ -1,4 +1,4 @@
-import type { Board, BoardEvent, FreehandStroke } from '@orgflow/shared';
+import type { Board, BoardEvent, FreehandStroke } from '@flowforge/shared';
 
 import { useGraphStore } from '@/store/graphStore';
 

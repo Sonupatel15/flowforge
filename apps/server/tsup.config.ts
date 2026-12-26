@@ -9,5 +9,5 @@ export default defineConfig({
   clean: true,
   sourcemap: true,
   // Bundle the workspace package (it ships TypeScript source); keep real npm deps external.
-  noExternal: ['@orgflow/shared'],
+  noExternal: ['@flowforge/shared'],
 });

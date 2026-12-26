@@ -1,4 +1,4 @@
-import type { ConnectionEdge, RoleNode } from '@orgflow/shared';
+import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
 import type { Edge, Node } from '@xyflow/react';
 
 export interface RoleNodeData extends Record<string, unknown> {

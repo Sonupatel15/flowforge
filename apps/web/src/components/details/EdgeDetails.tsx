@@ -6,7 +6,7 @@ import {
   EDGE_TYPES,
   type EdgeType,
   resolveEdgeColor,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 import { ArrowLeftRight, ArrowRight, Plus, Repeat, RotateCcw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 

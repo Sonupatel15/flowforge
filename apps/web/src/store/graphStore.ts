@@ -9,8 +9,8 @@ import type {
   Story,
   UpdateEdgeInput,
   UpdateNodeInput,
-} from '@orgflow/shared';
-import { DEFAULT_NODE_ICON } from '@orgflow/shared';
+} from '@flowforge/shared';
+import { DEFAULT_NODE_ICON } from '@flowforge/shared';
 import { create, type StateCreator } from 'zustand';
 
 import type { GraphSnapshot } from '@/lib/graphSnapshot';

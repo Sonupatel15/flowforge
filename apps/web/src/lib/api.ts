@@ -13,7 +13,7 @@ import type {
   UpdateCommentInput,
   UpdateEdgeInput,
   UpdateNodeInput,
-} from '@orgflow/shared';
+} from '@flowforge/shared';
 
 import { CLIENT_ID } from './identity';
 import { localDb, setLocalDbUserName } from './localDb';
@@ -66,7 +66,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, 'Cannot reach the OrgFlow server. Is it running?');
+    throw new ApiError(0, 'Cannot reach the FlowForge server. Is it running?');
   }
 
   if (response.status === 204) {

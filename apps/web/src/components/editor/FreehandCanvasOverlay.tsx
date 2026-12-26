@@ -1,4 +1,4 @@
-import type { FreehandStroke } from '@orgflow/shared';
+import type { FreehandStroke } from '@flowforge/shared';
 import { useReactFlow, useViewport } from '@xyflow/react';
 import { Eraser, Highlighter, PenTool, Trash2, X } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';

@@ -1,4 +1,4 @@
-import type { Board } from '@orgflow/shared';
+import type { Board } from '@flowforge/shared';
 import {
   Activity,
   ArrowDownWideNarrow,
