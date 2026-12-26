@@ -80,37 +80,48 @@ export function DetailsPanel({ readOnly }: DetailsPanelProps): React.JSX.Element
     <>
       <AnimatePresence initial={false}>
         {isOpen && (
-          <motion.aside
-            key="details"
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 380, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 38 }}
-            className="relative z-10 h-full shrink-0 overflow-hidden border-l bg-background"
-            aria-label="Details panel"
-          >
-            <div className="flex h-full w-[380px] flex-col">
-              <header className="flex h-11 shrink-0 items-center justify-between border-b px-4">
-                <span className="text-sm font-semibold">Details</span>
-                <div className="flex items-center gap-2">
-                  {!readOnly && <SaveIndicator />}
-                  <Tooltip content="Hide panel">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setDetailsOpen(false)}
-                      aria-label="Hide details panel"
-                    >
-                      <PanelRightClose />
-                    </Button>
-                  </Tooltip>
+          <>
+            <motion.div
+              key="details-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-30 bg-background/40 backdrop-blur-[1px] md:hidden"
+              aria-hidden
+              onClick={() => setDetailsOpen(false)}
+            />
+            <motion.aside
+              key="details"
+              initial={{ x: 40, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 40, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 380, damping: 38 }}
+              className="absolute inset-y-0 right-0 z-40 h-full w-[min(380px,calc(100vw-2.5rem))] shrink-0 overflow-hidden border-l bg-background shadow-xl md:static md:z-10 md:w-[380px] md:shadow-none"
+              aria-label="Details panel"
+            >
+              <div className="flex h-full w-full flex-col">
+                <header className="flex h-11 shrink-0 items-center justify-between border-b px-4">
+                  <span className="text-sm font-semibold">Details</span>
+                  <div className="flex items-center gap-2">
+                    {!readOnly && <SaveIndicator />}
+                    <Tooltip content="Hide panel">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setDetailsOpen(false)}
+                        aria-label="Hide details panel"
+                      >
+                        <PanelRightClose />
+                      </Button>
+                    </Tooltip>
+                  </div>
+                </header>
+                <div ref={scrollRef} className="flex-1 overflow-y-auto p-4">
+                  <PanelBody readOnly={readOnly} />
                 </div>
-              </header>
-              <div ref={scrollRef} className="flex-1 overflow-y-auto p-4">
-                <PanelBody readOnly={readOnly} />
               </div>
-            </div>
-          </motion.aside>
+            </motion.aside>
+          </>
         )}
       </AnimatePresence>
       {!isOpen && (

@@ -118,7 +118,11 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
           </Button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent side="right" align="start" className="w-72 space-y-4">
+      <PopoverContent
+        side="right"
+        align="start"
+        className="max-h-[80dvh] w-72 max-w-[calc(100vw-4rem)] space-y-4 overflow-y-auto"
+      >
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Connector style
@@ -249,7 +253,11 @@ function FilterPopover(): React.JSX.Element {
           </Button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent side="right" align="start" className="w-72 space-y-4">
+      <PopoverContent
+        side="right"
+        align="start"
+        className="max-h-[80dvh] w-72 max-w-[calc(100vw-4rem)] space-y-4 overflow-y-auto"
+      >
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Role categories
@@ -331,7 +339,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
 
   return (
     <nav
-      className="flex h-full w-12 shrink-0 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden border-r bg-background py-2"
+      className="flex h-full w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden border-r bg-background py-1.5 sm:w-12 sm:py-2"
       aria-label="Tools"
     >
       {is2D && (

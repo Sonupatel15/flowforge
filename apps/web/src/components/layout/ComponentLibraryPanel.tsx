@@ -1,10 +1,10 @@
-import { LayoutTemplate, Search, Sparkles, X } from 'lucide-react';
+import { LayoutTemplate, Plus, Search, Sparkles, X } from 'lucide-react';
 import { type DragEvent, useState } from 'react';
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { addStencilNode, createBoardFromTemplate } from '@/lib/actions';
+import { addNode, addStencilNode, createBoardFromTemplate } from '@/lib/actions';
 import {
   ARCHITECTURE_TEMPLATES,
   type ArchitectureTemplate,
@@ -64,10 +64,16 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
   }
 
   return (
-    <aside
-      aria-label="System Design Component Library"
-      className="flex w-72 shrink-0 flex-col border-r bg-background"
-    >
+    <>
+      <div
+        className="fixed inset-0 z-30 bg-background/40 backdrop-blur-[1px] md:hidden"
+        aria-hidden
+        onClick={() => setOpen(false)}
+      />
+      <aside
+        aria-label="System Design Component Library"
+        className="absolute inset-y-0 left-10 z-40 flex w-[min(18rem,calc(100vw-3rem))] shrink-0 flex-col border-r bg-background shadow-xl sm:left-12 md:static md:z-auto md:w-72 md:shadow-none"
+      >
       <div className="flex items-center justify-between border-b px-3 py-2.5">
         <div className="flex items-center gap-1.5">
           <Sparkles className="size-4 text-primary" />
@@ -80,6 +86,16 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
           aria-label="Close library"
         >
           <X className="size-4" />
+        </Button>
+      </div>
+
+      <div className="border-b px-2.5 py-2">
+        <Button
+          size="sm"
+          className="w-full gap-1.5 text-xs"
+          onClick={() => addNode()}
+        >
+          <Plus className="size-3.5" /> Add Role / Node
         </Button>
       </div>
 
@@ -252,6 +268,7 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
           </div>
         </div>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }
