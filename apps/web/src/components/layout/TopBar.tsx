@@ -289,7 +289,7 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-2 border-b bg-background px-3">
+    <header className="flex h-14 shrink-0 items-center justify-between gap-2 overflow-x-auto overflow-y-hidden border-b bg-background px-2 sm:px-3">
       {/* Left: Brand & Board Selector */}
       <div className="flex shrink-0 items-center gap-1.5">
         <div className="flex shrink-0 items-center gap-2 pr-0.5">
@@ -307,7 +307,7 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
       </div>
 
       {/* Center: Search */}
-      <div className="flex min-w-[140px] max-w-xs flex-1 justify-center px-1">
+      <div className="hidden min-w-[140px] max-w-xs flex-1 justify-center px-1 sm:flex">
         <SearchBox />
       </div>
 

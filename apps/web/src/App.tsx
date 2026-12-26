@@ -160,7 +160,9 @@ export function App(): React.JSX.Element {
                       className="gap-1.5 bg-card/95 shadow-md backdrop-blur"
                       onClick={() => useUiStore.getState().setLibraryOpen(true)}
                     >
-                      <Plus className="size-3.5 text-primary" /> Library &amp; Templates
+                      <Plus className="size-3.5 text-primary" />
+                      <span className="sm:hidden">Library</span>
+                      <span className="hidden sm:inline">Library &amp; Templates</span>
                     </Button>
                   </div>
                 )}

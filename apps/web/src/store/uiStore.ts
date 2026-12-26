@@ -160,7 +160,7 @@ function toggleInList<T>(list: T[], value: T): T[] {
 export const useUiStore = create<UiState>()((set) => ({
   viewMode: '2d',
   theme: readStoredString(THEME_KEY, ['light', 'dark', 'system'] as const, 'system'),
-  detailsOpen: true,
+  detailsOpen: false,
   saveStatus: 'idle',
   hiddenCategories: [],
   hiddenEdgeTypes: [],
@@ -171,7 +171,7 @@ export const useUiStore = create<UiState>()((set) => ({
   storyEditorOpen: false,
   analysisOpen: false,
   createRoleOpen: false,
-  libraryOpen: readStoredBool(LIBRARY_KEY, true),
+  libraryOpen: false,
   commandPaletteOpen: false,
   mermaidDialogOpen: false,
   exportDialogOpen: false,

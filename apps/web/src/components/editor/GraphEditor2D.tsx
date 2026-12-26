@@ -91,7 +91,6 @@ import { AlignmentGuides, type GuideLines } from './AlignmentGuides';
 import { CanvasContextMenu, type ContextMenuItem } from './CanvasContextMenu';
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from './canvasZoom';
 import { ConnectionEdgeLine } from './ConnectionEdgeLine';
-import { EmptyCanvasHint } from './EmptyCanvasHint';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import type { ConnectionFlowEdge, RoleFlowNode } from './flowTypes';
 import { FreehandCanvasOverlay } from './FreehandCanvasOverlay';
@@ -237,7 +236,6 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   const reactFlow = useReactFlow<RoleFlowNode, ConnectionFlowEdge>();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const { nodes: visibleNodes, edges: visibleEdges } = useVisibleGraph();
-  const totalNodeCount = useGraphStore((state) => state.nodes.length);
   const boardName = useGraphStore((state) => state.boardName);
   const selection = useGraphStore((state) => state.selection);
   const highlight = useHighlight();
@@ -1181,8 +1179,6 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
           )}
         </div>
       )}
-
-      {totalNodeCount === 0 && <EmptyCanvasHint readOnly={readOnly} />}
 
       {contextMenu && (
         <CanvasContextMenu
