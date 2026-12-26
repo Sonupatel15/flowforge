@@ -1,0 +1,228 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222 47% 11%;
+    --canvas: 220 25% 97%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 239 84% 60%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 14% 95%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 14% 95%;
+    --muted-foreground: 220 9% 40%;
+    --accent: 220 14% 93%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 13% 89%;
+    --input: 220 13% 85%;
+    --ring: 239 84% 60%;
+    --radius: 0.65rem;
+  }
+
+  .dark {
+    --background: 224 30% 9%;
+    --foreground: 210 30% 96%;
+    --canvas: 225 32% 6%;
+    --card: 224 28% 12%;
+    --card-foreground: 210 30% 96%;
+    --popover: 224 28% 12%;
+    --popover-foreground: 210 30% 96%;
+    --primary: 236 90% 70%;
+    --primary-foreground: 224 40% 10%;
+    --secondary: 224 22% 18%;
+    --secondary-foreground: 210 30% 96%;
+    --muted: 224 22% 16%;
+    --muted-foreground: 218 14% 68%;
+    --accent: 224 22% 20%;
+    --accent-foreground: 210 30% 96%;
+    --destructive: 0 70% 56%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 224 20% 20%;
+    --input: 224 20% 24%;
+    --ring: 236 90% 70%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-1 ring-offset-background;
+  }
+}
+
+@layer components {
+  .markdown-body {
+    @apply space-y-2 text-sm leading-relaxed;
+  }
+  .markdown-body h1 {
+    @apply text-lg font-semibold;
+  }
+  .markdown-body h2 {
+    @apply text-base font-semibold;
+  }
+  .markdown-body h3 {
+    @apply text-sm font-semibold;
+  }
+  .markdown-body ul {
+    @apply list-disc space-y-1 pl-5;
+  }
+  .markdown-body ol {
+    @apply list-decimal space-y-1 pl-5;
+  }
+  .markdown-body a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .markdown-body code {
+    @apply rounded bg-muted px-1 py-0.5 text-xs;
+  }
+  .markdown-body blockquote {
+    @apply border-l-2 border-border pl-3 text-muted-foreground;
+  }
+}
+
+/* ---------- React Flow theming ---------- */
+.react-flow {
+  --xy-background-color: hsl(var(--canvas));
+  --xy-minimap-background-color: hsl(var(--card));
+  --xy-controls-button-background-color: hsl(var(--card));
+  --xy-controls-button-background-color-hover: hsl(var(--accent));
+  --xy-controls-button-color: hsl(var(--foreground));
+  --xy-controls-button-border-color: hsl(var(--border));
+  --xy-selection-background-color: hsl(var(--primary) / 0.08);
+  --xy-selection-border: 1px dashed hsl(var(--primary));
+}
+
+.react-flow__node {
+  transition: opacity 200ms ease;
+}
+
+.orgflow-layout-animating .react-flow__node {
+  transition:
+    transform 450ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease;
+}
+
+.react-flow__handle.orgflow-handle {
+  width: 14px;
+  height: 14px;
+  border: 2.5px solid hsl(var(--card));
+  background: hsl(var(--primary));
+  opacity: 0.55;
+  cursor: crosshair;
+  box-shadow: 0 0 0 1px hsl(var(--primary) / 0.35);
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.react-flow__handle.orgflow-handle:hover {
+  opacity: 1;
+  transform: scale(1.3);
+  box-shadow: 0 0 0 3px hsl(var(--primary) / 0.25);
+}
+
+.react-flow__node:hover .react-flow__handle.orgflow-handle,
+.react-flow__node.selected .react-flow__handle.orgflow-handle,
+.react-flow.connecting .react-flow__handle.orgflow-handle,
+.orgflow-connect-mode .react-flow__handle.orgflow-handle {
+  opacity: 1;
+}
+
+.orgflow-connect-mode .react-flow__node {
+  cursor: crosshair;
+}
+
+.orgflow-readonly .react-flow__handle.orgflow-handle {
+  display: none;
+}
+
+@keyframes orgflow-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.orgflow-edge-animated {
+  stroke-dasharray: 8 4;
+  animation: orgflow-dash 0.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orgflow-edge-animated {
+    animation: none;
+  }
+}
+
+/* Tooltip used by the 3D view (rendered by three-render-objects). */
+.scene-tooltip {
+  font-family: inherit !important;
+}
+.orgflow-3d-tooltip {
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
+.orgflow-3d-tooltip strong {
+  display: block;
+  font-size: 13px;
+}
+
+/* ---------- Excalidraw-style hand-drawn & typography ---------- */
+.font-hand {
+  font-family: 'Patrick Hand', 'Virgil', 'Segoe Print', 'Bradley Hand', cursive, sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.font-script {
+  font-family: 'Caveat', 'Segoe Script', 'Bradley Hand', cursive, sans-serif;
+  letter-spacing: 0.015em;
+}
+
+.font-editorial {
+  font-family: Georgia, 'Times New Roman', Cambria, serif;
+}
+
+.font-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.orgflow-sketch-mode .react-flow__node {
+  font-family: 'Patrick Hand', 'Virgil', 'Segoe Print', cursive, sans-serif;
+}
+
+.orgflow-sketch-mode .orgflow-shape-surface {
+  border-radius: 14px 10px 16px 11px / 11px 15px 10px 14px !important;
+  box-shadow: 3px 3px 0px hsl(var(--foreground) / 0.14) !important;
+}
+
+.orgflow-sketch-mode .react-flow__edge-path {
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+

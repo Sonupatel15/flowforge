@@ -1,0 +1,69 @@
+import type { CreateBoardInput } from '@orgflow/shared';
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(b64: string): Uint8Array {
+  const padded = b64.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64.length + 3) % 4);
+  const binary = atob(padded);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+async function compressText(text: string): Promise<string> {
+  const raw = new TextEncoder().encode(text);
+  if (typeof CompressionStream === 'undefined') {
+    return `raw.${bytesToBase64Url(raw)}`;
+  }
+  const stream = new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const buf = await new Response(stream).arrayBuffer();
+  return `z.${bytesToBase64Url(new Uint8Array(buf))}`;
+}
+
+async function decompressText(encoded: string): Promise<string> {
+  if (encoded.startsWith('raw.')) {
+    return new TextDecoder().decode(base64UrlToBytes(encoded.slice(4)));
+  }
+  const payload = encoded.startsWith('z.') ? encoded.slice(2) : encoded;
+  const bytes = base64UrlToBytes(payload);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const stream = new Blob([copy]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const buf = await new Response(stream).arrayBuffer();
+  return new TextDecoder().decode(buf);
+}
+
+/** Encodes a sheet into a zero-backend shareable URL hash (`#state=...`) for static Cloudflare Pages hosting. */
+export async function buildCompressedShareUrl(board: CreateBoardInput): Promise<string> {
+  const compact: CreateBoardInput = {
+    name: board.name,
+    description: board.description,
+    nodes: board.nodes?.map((n) => ({
+      ...n,
+      // Omit huge embedded images from URL hash to keep links shareable
+      imageUrl: n.imageUrl && n.imageUrl.length > 8000 ? null : n.imageUrl,
+    })),
+    edges: board.edges,
+    stories: board.stories,
+  };
+  const encoded = await compressText(JSON.stringify(compact));
+  return `${window.location.origin}/#state=${encoded}`;
+}
+
+export async function parseSharedStateFromHash(hash: string): Promise<CreateBoardInput | null> {
+  if (!hash.startsWith('#state=')) {
+    return null;
+  }
+  const encoded = hash.slice('#state='.length).trim();
+  if (!encoded) return null;
+  const json = await decompressText(encoded);
+  return JSON.parse(json) as CreateBoardInput;
+}

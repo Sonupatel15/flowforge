@@ -1,0 +1,9 @@
+{
+  "name": "FlowForge – System Design & Multi-Sheet Whiteboard",
+  "short_name": "FlowForge",
+  "description": "Unlimited browser-persisted sheets for System Design, Org Operating Models, and interactive flowcharts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#4f46e5"
+}

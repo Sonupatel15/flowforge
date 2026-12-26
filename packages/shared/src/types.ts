@@ -1,0 +1,78 @@
+import type { z } from 'zod';
+
+import type {
+  BoardCommentSchema,
+  BoardEventSchema,
+  BoardExportSchema,
+  BoardSchema,
+  BoardSummarySchema,
+  BoardVersionSchema,
+  ConnectionEdgeSchema,
+  CreateBoardInputSchema,
+  CreateCommentInputSchema,
+  CreateEdgeInputSchema,
+  CreateNodeInputSchema,
+  EdgeDirectionSchema,
+  EdgeStyleSchema,
+  EdgeTypeSchema,
+  FillStyleSchema,
+  FontFamilySchema,
+  FontSizeSchema,
+  FreehandStrokeSchema,
+  NodeCategorySchema,
+  NodeShapeSchema,
+  PositionSchema,
+  RoleNodeSchema,
+  StorySchema,
+  StoryStepSchema,
+  StrokeStyleSchema,
+  SystemMetaSchema,
+  TableColumnSchema,
+  TextAlignSchema,
+  UpdateBoardInputSchema,
+  UpdateCommentInputSchema,
+  UpdateEdgeInputSchema,
+  UpdateNodeInputSchema,
+  WorkbookExportSchema,
+} from './schemas.js';
+
+export type NodeCategory = z.infer<typeof NodeCategorySchema>;
+export type EdgeType = z.infer<typeof EdgeTypeSchema>;
+export type EdgeDirection = z.infer<typeof EdgeDirectionSchema>;
+export type EdgeStyle = z.infer<typeof EdgeStyleSchema>;
+export type NodeShape = z.infer<typeof NodeShapeSchema>;
+export type FillStyle = z.infer<typeof FillStyleSchema>;
+export type StrokeStyle = z.infer<typeof StrokeStyleSchema>;
+export type FontFamily = z.infer<typeof FontFamilySchema>;
+export type FontSize = z.infer<typeof FontSizeSchema>;
+export type TextAlign = z.infer<typeof TextAlignSchema>;
+export type Position = z.infer<typeof PositionSchema>;
+export type TableColumn = z.infer<typeof TableColumnSchema>;
+export type SystemMeta = z.infer<typeof SystemMetaSchema>;
+export type FreehandStroke = z.infer<typeof FreehandStrokeSchema>;
+export type BoardVersion = z.infer<typeof BoardVersionSchema>;
+
+export type RoleNode = z.infer<typeof RoleNodeSchema>;
+export type ConnectionEdge = z.infer<typeof ConnectionEdgeSchema>;
+export type StoryStep = z.infer<typeof StoryStepSchema>;
+export type Story = z.infer<typeof StorySchema>;
+export type BoardComment = z.infer<typeof BoardCommentSchema>;
+export type Board = z.infer<typeof BoardSchema>;
+export type BoardSummary = z.infer<typeof BoardSummarySchema>;
+export type BoardEvent = z.infer<typeof BoardEventSchema>;
+export type BoardExport = z.infer<typeof BoardExportSchema>;
+export type WorkbookExport = z.infer<typeof WorkbookExportSchema>;
+
+export type CreateNodeInput = z.infer<typeof CreateNodeInputSchema>;
+export type UpdateNodeInput = z.infer<typeof UpdateNodeInputSchema>;
+export type CreateEdgeInput = z.infer<typeof CreateEdgeInputSchema>;
+export type UpdateEdgeInput = z.infer<typeof UpdateEdgeInputSchema>;
+export type CreateBoardInput = z.infer<typeof CreateBoardInputSchema>;
+export type UpdateBoardInput = z.infer<typeof UpdateBoardInputSchema>;
+export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
+export type UpdateCommentInput = z.infer<typeof UpdateCommentInputSchema>;
+
+export interface ApiErrorBody {
+  error: string;
+  details?: Array<{ path: string; message: string }>;
+}
