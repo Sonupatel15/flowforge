@@ -62,7 +62,6 @@ export function App(): React.JSX.Element {
   const session = useBoardSession(route.boardId, readOnly);
   const boardId = useGraphStore((state) => state.boardId);
   const viewMode = useUiStore((state) => state.viewMode);
-  const libraryOpen = useUiStore((state) => state.libraryOpen);
   const isPresenting = useUiStore((state) => state.presentation !== null);
   const zenMode = useUiStore((state) => state.zenMode);
   const userName = useUiStore((state) => state.userName);
@@ -148,24 +147,6 @@ export function App(): React.JSX.Element {
             )}
             <main className="relative min-w-0 flex-1 bg-canvas" aria-label="Canvas">
               {canvas}
-              {showChrome &&
-                session.status === 'ready' &&
-                !readOnly &&
-                viewMode === '2d' &&
-                !libraryOpen && (
-                  <div className="absolute left-3 top-3 z-30">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="gap-1.5 bg-card/95 shadow-md backdrop-blur"
-                      onClick={() => useUiStore.getState().setLibraryOpen(true)}
-                    >
-                      <Plus className="size-3.5 text-primary" />
-                      <span className="sm:hidden">Library</span>
-                      <span className="hidden sm:inline">Library &amp; Templates</span>
-                    </Button>
-                  </div>
-                )}
               {zenMode && !isPresenting && (
                 <div className="absolute right-4 top-4 z-40">
                   <Button

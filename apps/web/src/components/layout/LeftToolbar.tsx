@@ -61,14 +61,17 @@ function ToolButton({
     <Tooltip content={label} description={description} side="right">
       <Button
         variant={active ? 'secondary' : 'ghost'}
-        size="icon-sm"
+        size="icon"
         onClick={onClick}
         disabled={disabled}
         aria-label={label}
         aria-pressed={active}
-        className={cn('size-8 shrink-0', active && 'bg-primary/15 text-primary ring-1 ring-primary/40')}
+        className={cn(
+          'size-10 shrink-0 sm:size-11',
+          active && 'bg-primary/15 text-primary ring-1 ring-primary/40',
+        )}
       >
-        <Icon className="size-4" />
+        <Icon className="size-5" />
       </Button>
     </Tooltip>
   );
@@ -110,18 +113,18 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-sm"
-            className="size-8 shrink-0"
+            size="icon"
+            className="size-10 shrink-0 sm:size-11"
             aria-label="Canvas and display options"
           >
-            <SlidersHorizontal className="size-4" />
+            <SlidersHorizontal className="size-5" />
           </Button>
         </PopoverTrigger>
       </Tooltip>
       <PopoverContent
         side="right"
         align="start"
-        className="max-h-[80dvh] w-72 max-w-[calc(100vw-4rem)] space-y-4 overflow-y-auto"
+        className="max-h-[80dvh] w-72 max-w-[calc(100vw-5rem)] space-y-4 overflow-y-auto"
       >
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -240,13 +243,13 @@ function FilterPopover(): React.JSX.Element {
         <PopoverTrigger asChild>
           <Button
             variant={activeFilterCount > 0 ? 'secondary' : 'ghost'}
-            size="icon-sm"
+            size="icon"
             aria-label="Filters and legend"
-            className="relative size-8 shrink-0"
+            className="relative size-10 shrink-0 sm:size-11"
           >
-            <Filter className="size-4" />
+            <Filter className="size-5" />
             {activeFilterCount > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+              <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
                 {activeFilterCount}
               </span>
             )}
@@ -256,7 +259,7 @@ function FilterPopover(): React.JSX.Element {
       <PopoverContent
         side="right"
         align="start"
-        className="max-h-[80dvh] w-72 max-w-[calc(100vw-4rem)] space-y-4 overflow-y-auto"
+        className="max-h-[80dvh] w-72 max-w-[calc(100vw-5rem)] space-y-4 overflow-y-auto"
       >
         <section className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -339,7 +342,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
 
   return (
     <nav
-      className="flex h-full w-10 shrink-0 flex-col items-center gap-0.5 overflow-y-auto overflow-x-hidden border-r bg-background py-1.5 sm:w-12 sm:py-2"
+      className="flowforge-toolbar-scroll flex h-full w-14 shrink-0 flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden border-r bg-background px-1 py-2 sm:w-16 sm:py-2.5"
       aria-label="Tools"
     >
       {is2D && (
@@ -471,15 +474,15 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
       >
         <Button
           variant={showComments ? 'secondary' : 'ghost'}
-          size="icon-sm"
+          size="icon"
           onClick={() => setShowComments(!showComments)}
           aria-label={showComments ? 'Hide all comments' : 'Show all comments'}
           aria-pressed={showComments}
-          className={cn('relative size-8 shrink-0', showComments && 'text-primary')}
+          className={cn('relative size-10 shrink-0 sm:size-11', showComments && 'text-primary')}
         >
-          {showComments ? <MessageSquare className="size-4" /> : <MessageSquareOff className="size-4" />}
+          {showComments ? <MessageSquare className="size-5" /> : <MessageSquareOff className="size-5" />}
           {openCommentCount > 0 && (
-            <span className="absolute -right-0.5 -top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+            <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
               {openCommentCount}
             </span>
           )}
