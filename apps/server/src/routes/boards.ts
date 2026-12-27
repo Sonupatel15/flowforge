@@ -1,11 +1,13 @@
 import {
   CreateBoardInputSchema,
   CreateCommentInputSchema,
+  PresenceMessageSchema,
   UpdateBoardInputSchema,
   UpdateCommentInputSchema,
 } from '@flowforge/shared';
 import { Router } from 'express';
 
+import { HttpError } from '../errors.js';
 import type { EventHub } from '../events.js';
 import type { BoardRepository } from '../repository.js';
 import { getActor, getClientId } from '../requestContext.js';
@@ -56,6 +58,16 @@ export function createBoardRouter(repo: BoardRepository, hub: EventHub): Router 
     repo.getBoard(req.params.id);
     const unsubscribe = hub.subscribe(req.params.id, res);
     req.on('close', unsubscribe);
+  });
+
+  /** Ephemeral presence relay: validated, broadcast over the board's event stream, never persisted. */
+  router.post('/:id/presence', (req, res) => {
+    const message = PresenceMessageSchema.parse(req.body);
+    if (message.boardId !== req.params.id) {
+      throw new HttpError(400, 'Presence message is for a different board.');
+    }
+    hub.publishPresence(message);
+    res.status(204).end();
   });
 
   router.post('/:id/comments', (req, res) => {

@@ -12,11 +12,14 @@ import type {
   Story,
   UpdateEdgeInput,
   UpdateNodeInput,
+  VotingSession,
 } from '@flowforge/shared';
 import { DEFAULT_NODE_ICON } from '@flowforge/shared';
 import { create, type StateCreator } from 'zustand';
 
+import { carriedNodeIds } from '@/lib/containers';
 import type { GraphSnapshot } from '@/lib/graphSnapshot';
+import { jumpHistory } from '@/lib/historyTimeline';
 import { createId, defaultZIndexForShape, nowIso } from '@/lib/utils';
 
 const HISTORY_LIMIT = 100;
@@ -43,8 +46,13 @@ export interface NewEdgeInput extends Partial<
 }
 
 /** An undo step: the graph plus the freehand annotations drawn on it. */
-interface HistoryEntry extends GraphSnapshot {
+export interface HistoryEntry extends GraphSnapshot {
   freehandStrokes: FreehandStroke[];
+  /**
+   * Optional description of the change next to this state (see lib/historyTimeline.ts); when
+   * absent the history panel describes the change from the two snapshots.
+   */
+  label?: string;
 }
 
 export interface GraphClipboard {
@@ -63,6 +71,7 @@ export interface GraphState {
   customNodeTypes: CustomNodeType[];
   customEdgeTypes: CustomEdgeType[];
   healthRules: HealthRule[];
+  votingSession: VotingSession | null;
   nodes: RoleNode[];
   edges: ConnectionEdge[];
   selection: Selection;
@@ -85,15 +94,22 @@ export interface GraphState {
   setVersions: (versions: BoardVersion[]) => void;
   setCustomTypes: (types: { nodeTypes?: CustomNodeType[]; edgeTypes?: CustomEdgeType[] }) => void;
   setHealthRules: (rules: HealthRule[]) => void;
+  setVotingSession: (session: VotingSession | null) => void;
 
   addNode: (input: NewNodeInput) => RoleNode | null;
   updateNode: (nodeId: string, patch: UpdateNodeInput, historyKey?: string) => void;
   bulkUpdateNodes: (nodeIds: string[], patch: UpdateNodeInput) => void;
+  /** Applies one patch to several connections as a single undo step. */
+  bulkUpdateEdges: (edgeIds: string[], patch: UpdateEdgeInput) => void;
   moveNodes: (positions: Record<string, Position>) => void;
   nudgeSelection: (dx: number, dy: number) => void;
   groupSelection: () => string | null;
   ungroupSelection: () => void;
-  toggleReaction: (nodeId: string, emoji: string) => void;
+  /** Adds one `emoji` vote; `by` records who added it. */
+  toggleReaction: (nodeId: string, emoji: string, by?: string) => void;
+  /** Takes one vote of `emoji` back off the node (the key disappears at zero). */
+  removeReaction: (nodeId: string, emoji: string, by?: string) => void;
+  clearReactions: (nodeId: string) => void;
   restoreSnapshot: (nodes: RoleNode[], edges: ConnectionEdge[]) => void;
   duplicateNodes: (nodeIds: string[], createdBy: string) => void;
   copySelection: () => number;
@@ -116,6 +132,8 @@ export interface GraphState {
 
   undo: () => void;
   redo: () => void;
+  /** Undoes or redoes several steps at once; `target` indexes [...past, current, ...future]. */
+  jumpToHistory: (target: number) => void;
 }
 
 type SetState = Parameters<StateCreator<GraphState>>[0];
@@ -132,6 +150,7 @@ const initialData = {
   customNodeTypes: [],
   customEdgeTypes: [],
   healthRules: [],
+  votingSession: null,
   nodes: [],
   edges: [],
   selection: EMPTY_SELECTION,
@@ -146,7 +165,7 @@ const initialData = {
  * Saves the current graph as an undo step before a change.
  * Consecutive changes with the same `historyKey` are merged into one step.
  */
-function recordHistory(set: SetState, get: GetState, historyKey?: string): void {
+function recordHistory(set: SetState, get: GetState, historyKey?: string, label?: string): void {
   const state = get();
   const now = Date.now();
   const isSameEdit =
@@ -163,6 +182,7 @@ function recordHistory(set: SetState, get: GetState, historyKey?: string): void 
     nodes: state.nodes,
     edges: state.edges,
     freehandStrokes: state.freehandStrokes,
+    ...(label ? { label } : {}),
   };
   set({
     past: [...state.past, snapshot].slice(-HISTORY_LIMIT),
@@ -197,6 +217,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       customNodeTypes: board.customNodeTypes ?? [],
       customEdgeTypes: board.customEdgeTypes ?? [],
       healthRules: board.healthRules ?? [],
+      votingSession: board.votingSession ?? null,
       nodes: board.nodes,
       edges: board.edges,
     });
@@ -214,6 +235,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       customNodeTypes: board.customNodeTypes ?? [],
       customEdgeTypes: board.customEdgeTypes ?? [],
       healthRules: board.healthRules ?? [],
+      votingSession: board.votingSession ?? null,
       nodes: board.nodes,
       edges: board.edges,
       selection: pruneSelection(state.selection, snapshot),
@@ -237,6 +259,10 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
 
   setStories: (stories) => {
     set({ stories });
+  },
+
+  setVotingSession: (votingSession) => {
+    set({ votingSession });
   },
 
   setComments: (comments) => {
@@ -324,6 +350,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       codeLang: input.codeLang ?? null,
       tableColumns: input.tableColumns ?? [],
       reactions: input.reactions ?? {},
+      reactors: input.reactors ?? {},
       sysMeta: input.sysMeta ?? null,
       customType: input.customType ?? null,
       createdBy: input.createdBy ?? '',
@@ -360,10 +387,25 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     }));
   },
 
+  bulkUpdateEdges: (edgeIds, patch) => {
+    const setIds = new Set(edgeIds);
+    if (!get().edges.some((edge) => setIds.has(edge.id))) return;
+    recordHistory(set, get);
+    set((state) => ({
+      edges: state.edges.map((edge) =>
+        setIds.has(edge.id) ? { ...edge, ...patch, updatedAt: nowIso() } : edge,
+      ),
+    }));
+  },
+
   nudgeSelection: (dx, dy) => {
     const state = get();
     if (state.selection.nodeIds.length === 0 || (dx === 0 && dy === 0)) return;
-    const setIds = new Set(state.selection.nodeIds);
+    // Frames and swimlanes carry their contents along.
+    const movingIds = state.selection.nodeIds.filter(
+      (id) => !state.nodes.find((node) => node.id === id)?.locked,
+    );
+    const setIds = new Set([...movingIds, ...carriedNodeIds(movingIds, state.nodes)]);
     recordHistory(set, get, 'nudge');
     set({
       nodes: state.nodes.map((node) =>
@@ -410,16 +452,69 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     });
   },
 
-  toggleReaction: (nodeId, emoji) => {
+  toggleReaction: (nodeId, emoji, by) => {
     const state = get();
     const target = state.nodes.find((n) => n.id === nodeId);
     if (!target) return;
     const nextReactions = { ...(target.reactions ?? {}) };
     nextReactions[emoji] = (nextReactions[emoji] ?? 0) + 1;
+    const nextReactors = { ...(target.reactors ?? {}) };
+    if (by) {
+      nextReactors[emoji] = [...(nextReactors[emoji] ?? []), by];
+    }
     recordHistory(set, get);
     set({
       nodes: state.nodes.map((n) =>
-        n.id === nodeId ? { ...n, reactions: nextReactions, updatedAt: nowIso() } : n,
+        n.id === nodeId
+          ? { ...n, reactions: nextReactions, reactors: nextReactors, updatedAt: nowIso() }
+          : n,
+      ),
+    });
+  },
+
+  removeReaction: (nodeId, emoji, by) => {
+    const state = get();
+    const target = state.nodes.find((n) => n.id === nodeId);
+    const current = target?.reactions?.[emoji] ?? 0;
+    if (!target || current <= 0) return;
+    const nextReactions = { ...target.reactions };
+    if (current > 1) {
+      nextReactions[emoji] = current - 1;
+    } else {
+      delete nextReactions[emoji];
+    }
+    const nextReactors = { ...(target.reactors ?? {}) };
+    const names = [...(nextReactors[emoji] ?? [])];
+    // Drop this person's name once; with no match, drop the newest name so counts stay in step.
+    const nameIndex = by ? names.lastIndexOf(by) : -1;
+    if (nameIndex >= 0) {
+      names.splice(nameIndex, 1);
+    } else if (names.length >= current) {
+      names.pop();
+    }
+    if (names.length > 0 && nextReactions[emoji]) {
+      nextReactors[emoji] = names;
+    } else {
+      delete nextReactors[emoji];
+    }
+    recordHistory(set, get);
+    set({
+      nodes: state.nodes.map((n) =>
+        n.id === nodeId
+          ? { ...n, reactions: nextReactions, reactors: nextReactors, updatedAt: nowIso() }
+          : n,
+      ),
+    });
+  },
+
+  clearReactions: (nodeId) => {
+    const state = get();
+    const target = state.nodes.find((n) => n.id === nodeId);
+    if (!target || Object.keys(target.reactions ?? {}).length === 0) return;
+    recordHistory(set, get);
+    set({
+      nodes: state.nodes.map((n) =>
+        n.id === nodeId ? { ...n, reactions: {}, reactors: {}, updatedAt: nowIso() } : n,
       ),
     });
   },
@@ -427,7 +522,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
   restoreSnapshot: (nodes, edges) => {
     const { boardId } = get();
     if (!boardId) return;
-    recordHistory(set, get);
+    recordHistory(set, get, undefined, 'Restored a saved version');
     set({
       nodes: nodes.map((n) => ({ ...n, boardId })),
       edges: edges.map((e) => ({ ...e, boardId })),
@@ -636,6 +731,8 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       controlPoint: input.controlPoint ?? null,
       sourceAnchor: input.sourceAnchor ?? null,
       targetAnchor: input.targetAnchor ?? null,
+      routing: input.routing ?? null,
+      waypoints: input.waypoints ?? null,
       customType: input.customType ?? null,
       createdBy: input.createdBy ?? '',
       updatedAt: nowIso(),
@@ -729,6 +826,9 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       edges: state.edges,
       freehandStrokes: state.freehandStrokes,
     };
+    if (previous.label) {
+      current.label = previous.label;
+    }
     set({
       nodes: previous.nodes,
       edges: previous.edges,
@@ -751,6 +851,9 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       edges: state.edges,
       freehandStrokes: state.freehandStrokes,
     };
+    if (next.label) {
+      current.label = next.label;
+    }
     set({
       nodes: next.nodes,
       edges: next.edges,
@@ -758,6 +861,28 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       past: [...state.past, current],
       future: state.future.slice(1),
       selection: pruneSelection(state.selection, next),
+      lastHistoryKey: null,
+    });
+  },
+
+  jumpToHistory: (target) => {
+    const state = get();
+    const current: HistoryEntry = {
+      nodes: state.nodes,
+      edges: state.edges,
+      freehandStrokes: state.freehandStrokes,
+    };
+    const result = jumpHistory(state.past, current, state.future, target);
+    if (!result) {
+      return;
+    }
+    set({
+      nodes: result.current.nodes,
+      edges: result.current.edges,
+      freehandStrokes: result.current.freehandStrokes,
+      past: result.past,
+      future: result.future,
+      selection: pruneSelection(state.selection, result.current),
       lastHistoryKey: null,
     });
   },

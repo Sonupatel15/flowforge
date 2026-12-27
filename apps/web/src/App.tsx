@@ -5,22 +5,11 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 
 import { DetailsPanel } from '@/components/details/DetailsPanel';
-import { ArchitectureLintDialog } from '@/components/dialogs/ArchitectureLintDialog';
-import { CommandPaletteDialog } from '@/components/dialogs/CommandPaletteDialog';
-import { CreateRoleDialog } from '@/components/dialogs/CreateRoleDialog';
-import { CustomTypesDialog } from '@/components/dialogs/CustomTypesDialog';
-import { ExportDialog } from '@/components/dialogs/ExportDialog';
-import { FlowAnalysisDialog } from '@/components/dialogs/FlowAnalysisDialog';
-import { GuideDialog } from '@/components/dialogs/GuideDialog';
-import { HelpDialog } from '@/components/dialogs/HelpDialog';
-import { ImportPreviewDialog } from '@/components/dialogs/ImportPreviewDialog';
-import { InfraImportDialog } from '@/components/dialogs/InfraImportDialog';
-import { JsonImportDialog } from '@/components/dialogs/JsonImportDialog';
-import { MermaidImportDialog } from '@/components/dialogs/MermaidImportDialog';
+import { LazyDialogs } from '@/components/dialogs/LazyDialogs';
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
-import { VersionHistoryDialog } from '@/components/dialogs/VersionHistoryDialog';
 import { GraphEditor2D } from '@/components/editor/GraphEditor2D';
 import { ComponentLibraryPanel } from '@/components/layout/ComponentLibraryPanel';
+import { ExpiredShareScreen } from '@/components/layout/ExpiredShareScreen';
 import { FocusBanner } from '@/components/layout/FocusBanner';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
 import { OutlinePanel } from '@/components/layout/OutlinePanel';
@@ -28,20 +17,26 @@ import { SheetTabBar } from '@/components/layout/SheetTabBar';
 import { TopBar } from '@/components/layout/TopBar';
 import { WhatIfPanel } from '@/components/layout/WhatIfPanel';
 import { PresentationOverlay } from '@/components/present/PresentationOverlay';
-import { StoryEditorDialog } from '@/components/present/StoryEditorDialog';
+import { StoryToolsOverlay } from '@/components/present/StoryToolsOverlay';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { WebGLErrorBoundary } from '@/components/view3d/WebGLErrorBoundary';
 import { useBoardSession } from '@/hooks/useBoardSession';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { usePresence } from '@/hooks/usePresence';
+import { useSheetAccess } from '@/hooks/useSheetAccess';
 import { useResolvedTheme } from '@/hooks/useTheme';
 import { createBoard } from '@/lib/actions';
 import { isLocalStorageMode, setApiUserName } from '@/lib/api';
 import { useRoute } from '@/lib/router';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
 
 const Graph3D = lazy(() => import('@/components/view3d/Graph3D'));
+const HistoryPanel = lazy(() =>
+  import('@/components/layout/HistoryPanel').then((m) => ({ default: m.HistoryPanel })),
+);
 
 function CenteredMessage({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -62,10 +57,15 @@ function LoadingView(): React.JSX.Element {
 
 export function App(): React.JSX.Element {
   const route = useRoute();
-  const readOnly = route.readOnly;
+  const access = useSheetAccess();
+  // Share links can make a sheet read-only (view / comment) or expire; enforced by the app only.
+  const readOnly = route.readOnly || access.canvasReadOnly || access.expired;
+  const expiredShare = usePlatformUiStore((state) => state.expiredShare);
+  const historyPanelOpen = usePlatformUiStore((state) => state.historyPanelOpen);
   const theme = useResolvedTheme();
   const session = useBoardSession(route.boardId, readOnly);
   const boardId = useGraphStore((state) => state.boardId);
+  const boardName = useGraphStore((state) => state.boardName);
   const viewMode = useUiStore((state) => state.viewMode);
   const isPresenting = useUiStore((state) => state.presentation !== null);
   const zenMode = useUiStore((state) => state.zenMode);
@@ -75,12 +75,26 @@ export function App(): React.JSX.Element {
   );
 
   useKeyboardShortcuts(readOnly);
+  usePresence(session.status === 'ready' ? boardId : null);
 
   useEffect(() => {
     setApiUserName(userName);
   }, [userName]);
 
   const showChrome = !isPresenting && !zenMode;
+
+  if (expiredShare || access.expired) {
+    return (
+      <>
+        <ExpiredShareScreen
+          sheetName={expiredShare?.sheetName ?? (boardName || 'This sheet')}
+          expiresAt={expiredShare ? expiredShare.expiresAt : (access.grant?.expiresAt ?? null)}
+          copyBoardId={!expiredShare && !route.share ? route.boardId : null}
+        />
+        <Toaster theme={theme} richColors closeButton position="bottom-right" />
+      </>
+    );
+  }
 
   let canvas: React.ReactNode;
   switch (session.status) {
@@ -167,27 +181,20 @@ export function App(): React.JSX.Element {
               {session.status === 'ready' && <FocusBanner />}
               {session.status === 'ready' && <WhatIfPanel />}
               {session.status === 'ready' && <OutlinePanel />}
+              {session.status === 'ready' && !readOnly && historyPanelOpen && (
+                <Suspense fallback={null}>
+                  <HistoryPanel />
+                </Suspense>
+              )}
               <div id="flowforge-announcer" aria-live="polite" className="sr-only" />
               {session.status === 'ready' && <PresentationOverlay />}
+              {session.status === 'ready' && <StoryToolsOverlay />}
             </main>
             {showChrome && session.status === 'ready' && <DetailsPanel readOnly={readOnly} />}
           </div>
           {showChrome && <SheetTabBar readOnly={readOnly} />}
         </div>
-        <HelpDialog />
-        <GuideDialog readOnly={readOnly} />
-        <FlowAnalysisDialog />
-        <ArchitectureLintDialog readOnly={readOnly} />
-        <ExportDialog />
-        <CommandPaletteDialog readOnly={readOnly} />
-        {!readOnly && <VersionHistoryDialog />}
-        {!readOnly && <InfraImportDialog />}
-        {!readOnly && <MermaidImportDialog />}
-        {!readOnly && <JsonImportDialog />}
-        {!readOnly && <ImportPreviewDialog />}
-        {!readOnly && <CustomTypesDialog />}
-        {!readOnly && <CreateRoleDialog />}
-        {!readOnly && <StoryEditorDialog />}
+        <LazyDialogs readOnly={readOnly} />
         <NamePromptDialog open={namePromptOpen} onOpenChange={setNamePromptOpen} />
         <Toaster theme={theme} richColors closeButton position="bottom-right" />
       </ReactFlowProvider>

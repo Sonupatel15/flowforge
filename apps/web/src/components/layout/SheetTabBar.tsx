@@ -35,6 +35,8 @@ import { api } from '@/lib/api';
 import { BOARDS_CHANGED_EVENT, localDb } from '@/lib/localDb';
 import { navigateToBoard } from '@/lib/router';
 import { ARCHITECTURE_TEMPLATES } from '@/lib/systemDesignLibrary';
+import { createSheetFromUserTemplate } from '@/lib/templateActions';
+import { useUserTemplates } from '@/lib/userTemplates';
 import { cn, nextSheetName } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -64,6 +66,7 @@ export function SheetTabBar({ readOnly }: SheetTabBarProps): React.JSX.Element {
   const [deleteTarget, setDeleteTarget] = useState<BoardSummary | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const userTemplates = useUserTemplates();
   const activeTabRef = useRef<HTMLDivElement>(null);
 
   const refreshSheets = useCallback(async (): Promise<void> => {
@@ -286,6 +289,20 @@ export function SheetTabBar({ readOnly }: SheetTabBarProps): React.JSX.Element {
               </Tooltip>
               <DropdownMenuContent align="end" side="top" className="w-64">
                 <DropdownMenuLabel>New Sheet from Template</DropdownMenuLabel>
+                {userTemplates.map((tpl) => (
+                  <DropdownMenuItem
+                    key={tpl.id}
+                    onSelect={() => void createSheetFromUserTemplate(tpl)}
+                  >
+                    <FilePlus2 />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium">{tpl.name}</div>
+                      <div className="truncate text-[10px] text-muted-foreground">
+                        {tpl.category} · my &amp; team
+                      </div>
+                    </div>
+                  </DropdownMenuItem>
+                ))}
                 {ARCHITECTURE_TEMPLATES.map((tpl) => (
                   <DropdownMenuItem key={tpl.id} onSelect={() => void createBoardFromTemplate(tpl)}>
                     <FilePlus2 />

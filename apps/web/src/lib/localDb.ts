@@ -313,6 +313,7 @@ function normalizeNode(boardId: string, input: CreateNodeInput, idOverride?: str
     codeLang: input.codeLang ?? null,
     tableColumns: input.tableColumns ?? [],
     reactions: input.reactions ?? {},
+    reactors: input.reactors ?? {},
     sysMeta: input.sysMeta ?? null,
     customType: input.customType ?? null,
     createdBy: input.createdBy ?? currentLocalUser,
@@ -343,6 +344,8 @@ function normalizeEdge(
     controlPoint: input.controlPoint ?? null,
     sourceAnchor: input.sourceAnchor ?? null,
     targetAnchor: input.targetAnchor ?? null,
+    routing: input.routing ?? null,
+    waypoints: input.waypoints ?? null,
     customType: input.customType ?? null,
     createdBy: input.createdBy ?? currentLocalUser,
     updatedAt: nowIso(),
@@ -518,6 +521,7 @@ export const localDb = {
       ...(patch.customNodeTypes !== undefined ? { customNodeTypes: patch.customNodeTypes } : {}),
       ...(patch.customEdgeTypes !== undefined ? { customEdgeTypes: patch.customEdgeTypes } : {}),
       ...(patch.healthRules !== undefined ? { healthRules: patch.healthRules } : {}),
+      ...(patch.votingSession !== undefined ? { votingSession: patch.votingSession } : {}),
       updatedAt: nowIso(),
     };
     await putRawBoard(updated);

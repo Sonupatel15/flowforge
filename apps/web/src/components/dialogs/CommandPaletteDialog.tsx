@@ -4,17 +4,27 @@ import {
   ArrowDownWideNarrow,
   ArrowRightLeft,
   Boxes,
+  Contrast,
   Download,
+  Eye,
   FileCode2,
+  GitCompare,
+  Grid2x2Check,
   History,
+  LayoutTemplate,
+  Link,
   ListTree,
   Maximize,
   Moon,
   PenTool,
   Plus,
+  RectangleHorizontal,
+  Route,
+  Scaling,
   Search,
   ShieldAlert,
   Sparkles,
+  Square as SquareIcon,
 } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -31,8 +41,12 @@ import {
   addStencilNode,
   createBoard,
   exportBoardExcalidraw,
+  makeSameSize,
+  rerouteAllConnections,
   revealNode,
   runAutoLayout,
+  runPackLayout,
+  runTidyUp,
 } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { navigateToBoard } from '@/lib/router';
@@ -40,7 +54,9 @@ import { SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
 import { cn, nextSheetName } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
+import { useViewAidsStore } from '@/store/viewAidsStore';
 
 interface CommandItem {
   id: string;
@@ -180,8 +196,72 @@ function CommandPaletteBody({
               icon: <ArrowRightLeft className="size-4" />,
               run: () => runAutoLayout('LR'),
             },
+            {
+              id: 'act-pack-screen',
+              label: 'Fit into rectangle (compact grid)',
+              hint: 'Alt+L',
+              group: 'Action' as const,
+              icon: <RectangleHorizontal className="size-4" />,
+              run: () => runPackLayout('screen'),
+            },
+            {
+              id: 'act-pack-square',
+              label: 'Fit into square (compact grid)',
+              hint: 'Alt+Shift+L',
+              group: 'Action' as const,
+              icon: <SquareIcon className="size-4" />,
+              run: () => runPackLayout('square'),
+            },
+            {
+              id: 'act-undo-history',
+              label: 'Show undo history (jump back to a change)',
+              hint: 'History',
+              group: 'Action' as const,
+              icon: <History className="size-4" />,
+              run: () => usePlatformUiStore.getState().setHistoryPanelOpen(true),
+            },
+            {
+              id: 'act-save-template',
+              label: 'Save sheet as template…',
+              hint: 'My & team templates',
+              group: 'Action' as const,
+              icon: <LayoutTemplate className="size-4" />,
+              run: () => usePlatformUiStore.getState().setSaveTemplateOpen(true),
+            },
+            {
+              id: 'act-tidy',
+              label: 'Tidy up (snap to grid, line up rows & columns)',
+              hint: 'Alt+T',
+              group: 'Action' as const,
+              icon: <Grid2x2Check className="size-4" />,
+              run: runTidyUp,
+            },
+            {
+              id: 'act-same-size',
+              label: 'Make selected items the same size (match the largest)',
+              hint: 'Selection',
+              group: 'Action' as const,
+              icon: <Scaling className="size-4" />,
+              run: () => makeSameSize('both'),
+            },
+            {
+              id: 'act-reroute-all',
+              label: 'Re-route all connections (Smart, around cards)',
+              hint: 'Lines',
+              group: 'Action' as const,
+              icon: <Route className="size-4" />,
+              run: rerouteAllConnections,
+            },
           ]
         : []),
+      {
+        id: 'act-share',
+        label: 'Share link (view / comment / edit, expiry)…',
+        hint: 'Share',
+        group: 'Action',
+        icon: <Link className="size-4" />,
+        run: () => usePlatformUiStore.getState().setShareDialogOpen(true),
+      },
       {
         id: 'act-lint',
         label: 'Run Architecture Health & SPOF Linter',
@@ -259,6 +339,47 @@ function CommandPaletteBody({
           const isDark = document.documentElement.classList.contains('dark');
           useUiStore.getState().setTheme(isDark ? 'light' : 'dark');
         },
+      },
+      {
+        id: 'act-high-contrast',
+        label: 'Toggle high-contrast mode',
+        hint: 'Accessibility',
+        group: 'Action',
+        icon: <Contrast className="size-4" />,
+        run: () => {
+          const aids = useViewAidsStore.getState();
+          aids.setHighContrast(!aids.highContrast);
+        },
+      },
+      {
+        id: 'act-color-blind',
+        label: 'Toggle colour-blind-safe connection colours',
+        hint: 'Accessibility',
+        group: 'Action',
+        icon: <Eye className="size-4" />,
+        run: () => {
+          const aids = useViewAidsStore.getState();
+          aids.setColorBlindSafe(!aids.colorBlindSafe);
+        },
+      },
+      {
+        id: 'act-lint-badges',
+        label: 'Show / hide health warnings on the canvas',
+        hint: 'Lint badges',
+        group: 'Action',
+        icon: <ShieldAlert className="size-4" />,
+        run: () => {
+          const aids = useViewAidsStore.getState();
+          aids.setShowLintBadges(!aids.showLintBadges);
+        },
+      },
+      {
+        id: 'act-compare-versions',
+        label: 'Compare saved versions…',
+        hint: 'Visual diff',
+        group: 'Action',
+        icon: <GitCompare className="size-4" />,
+        run: () => useUiStore.getState().setVersionHistoryOpen(true),
       },
     ];
 

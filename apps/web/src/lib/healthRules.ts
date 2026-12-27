@@ -185,6 +185,30 @@ export function ruleViolations(
 
 const MAX_NAMED = 5;
 
+/** For "must not connect" rules: the offending connections themselves. */
+function forbiddenEdgeIds(
+  rule: HealthRule,
+  violations: Array<{ node: RoleNode }>,
+  nodes: RoleNode[],
+  edges: ConnectionEdge[],
+): string[] | undefined {
+  if (rule.kind !== 'forbidden-connection') {
+    return undefined;
+  }
+  const sources = new Set(violations.map((violation) => violation.node.id));
+  const categoryById = new Map(nodes.map((node) => [node.id, node.category]));
+  return edges
+    .filter((edge) => {
+      const targetCategory = categoryById.get(edge.target);
+      return (
+        sources.has(edge.source) &&
+        targetCategory !== undefined &&
+        rule.targetCategories.includes(targetCategory)
+      );
+    })
+    .map((edge) => edge.id);
+}
+
 export function evaluateHealthRules(
   rules: RuleInput[],
   nodes: RoleNode[],
@@ -207,6 +231,10 @@ export function evaluateHealthRules(
       title: `Rule: ${rule.name}`,
       detail: `${violations.length} of the ${scopeText(rule)} break this rule: ${named}${more}.`,
       nodeIds: violations.map((violation) => violation.node.id),
+      edgeIds: forbiddenEdgeIds(rule, violations, nodes, edges),
+      itemNotes: Object.fromEntries(
+        violations.map((violation) => [violation.node.id, violation.reason]),
+      ),
     });
   }
   return findings;

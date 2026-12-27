@@ -1,9 +1,11 @@
 import type { Board, BoardSummary, ConnectionEdge, RoleNode } from '@flowforge/shared';
+import type { Response } from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { createApp } from '../app.js';
 import { openDatabase } from '../db.js';
+import { EventHub } from '../events.js';
 import { BoardRepository } from '../repository.js';
 import { seedDatabase } from '../seed.js';
 
@@ -39,6 +41,26 @@ describe('boards API', () => {
     const edgeIds = new Set(board.edges.map((edge) => edge.id));
     const edgeSteps = story.steps.filter((step) => step.targetType === 'edge');
     expect(edgeSteps.every((step) => edgeIds.has(step.targetId))).toBe(true);
+  });
+
+  it('round-trips story speaker notes and step durations', async () => {
+    const nodeId = seedBoard.nodes[0].id;
+    const stories = [
+      {
+        id: 'story-notes',
+        name: 'Narrated',
+        steps: [
+          { id: 'n1', targetType: 'node', targetId: nodeId, title: 'One', caption: '', notes: 'Pause here', durationSec: 20 },
+          { id: 'n2', targetType: 'node', targetId: nodeId, title: 'Two', caption: '' },
+        ],
+      },
+    ];
+    await request(app).put(`/api/boards/${seedBoard.id}`).send({ stories }).expect(200);
+    const response = await request(app).get(`/api/boards/${seedBoard.id}`).expect(200);
+    const [first, second] = (response.body as Board).stories[0].steps;
+    expect(first).toMatchObject({ notes: 'Pause here', durationSec: 20 });
+    expect(second.notes).toBeUndefined();
+    expect(second.durationSec).toBeUndefined();
   });
 
   it('creates, renames and deletes a board', async () => {
@@ -310,5 +332,87 @@ describe('nodes and edges API', () => {
         .expect(200)
     ).body as RoleNode;
     expect(node).toMatchObject({ shape: 'hexagon', opacity: 60, customType: 'dw' });
+  });
+});
+
+describe('collaboration API', () => {
+  let app: TestApp;
+  let seedBoard: Board;
+
+  beforeEach(() => {
+    ({ app, seedBoard } = createTestApp());
+  });
+
+  it('stores, returns and clears a voting session on the board', async () => {
+    const session = {
+      id: 'vote-1',
+      emoji: '🗳️',
+      votesPerPerson: 3,
+      startedBy: 'Ada',
+      startedAt: '2026-01-01T10:00:00.000Z',
+      endsAt: '2026-01-01T10:05:00.000Z',
+      endedAt: null,
+    };
+    await request(app).put(`/api/boards/${seedBoard.id}`).send({ votingSession: session }).expect(200);
+    const saved = (await request(app).get(`/api/boards/${seedBoard.id}`)).body as Board;
+    expect(saved.votingSession).toEqual(session);
+
+    const renamed = (
+      await request(app).put(`/api/boards/${seedBoard.id}`).send({ name: 'Kept' }).expect(200)
+    ).body as Board;
+    expect(renamed.votingSession).toEqual(session);
+
+    const cleared = (
+      await request(app).put(`/api/boards/${seedBoard.id}`).send({ votingSession: null }).expect(200)
+    ).body as Board;
+    expect(cleared.votingSession).toBeNull();
+  });
+
+  it('relays presence messages without storing them and validates them', async () => {
+    const peer = {
+      clientId: 'tab-1',
+      name: 'Ada',
+      cursor: { x: 10, y: 20 },
+      view: { x: 0, y: 0, zoom: 1 },
+      presenting: null,
+      leading: false,
+    };
+    await request(app)
+      .post(`/api/boards/${seedBoard.id}/presence`)
+      .send({ kind: 'state', boardId: seedBoard.id, peer })
+      .expect(204);
+    await request(app)
+      .post(`/api/boards/${seedBoard.id}/presence`)
+      .send({ kind: 'leave', boardId: 'another-board', clientId: 'tab-1' })
+      .expect(400);
+    await request(app)
+      .post(`/api/boards/${seedBoard.id}/presence`)
+      .send({ kind: 'state', boardId: seedBoard.id, peer: { ...peer, cursor: 'nope' } })
+      .expect(400);
+  });
+});
+
+describe('EventHub presence relay', () => {
+  it('sends presence as a named SSE event only to clients of that board', () => {
+    const hub = new EventHub();
+    const written: Record<string, string[]> = { a: [], b: [] };
+    function fakeResponse(key: 'a' | 'b'): Response {
+      return {
+        writeHead: () => undefined,
+        write: (chunk: string) => {
+          written[key].push(chunk);
+          return true;
+        },
+      } as unknown as Response;
+    }
+    const stopA = hub.subscribe('board-a', fakeResponse('a'));
+    const stopB = hub.subscribe('board-b', fakeResponse('b'));
+    hub.publishPresence({ kind: 'leave', boardId: 'board-a', clientId: 'tab-1' });
+    stopA();
+    stopB();
+    expect(written.a.at(-1)).toBe(
+      'event: presence\ndata: {"kind":"leave","boardId":"board-a","clientId":"tab-1"}\n\n',
+    );
+    expect(written.b.some((chunk) => chunk.includes('presence'))).toBe(false);
   });
 });

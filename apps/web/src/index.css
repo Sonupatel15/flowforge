@@ -50,6 +50,35 @@
     --ring: 236 90% 70%;
   }
 
+  /* High contrast (Canvas options → Review & accessibility). `.dark.high-contrast` must set every
+     variable `.high-contrast` sets, because the light values would otherwise win in dark mode. */
+  .high-contrast {
+    --foreground: 0 0% 0%;
+    --canvas: 0 0% 100%;
+    --card-foreground: 0 0% 0%;
+    --popover-foreground: 0 0% 0%;
+    --primary: 240 90% 42%;
+    --muted-foreground: 220 15% 22%;
+    --border: 220 15% 38%;
+    --input: 220 15% 32%;
+    --ring: 240 100% 38%;
+  }
+
+  .dark.high-contrast {
+    --background: 0 0% 0%;
+    --foreground: 0 0% 100%;
+    --canvas: 0 0% 0%;
+    --card: 0 0% 7%;
+    --card-foreground: 0 0% 100%;
+    --popover: 0 0% 7%;
+    --popover-foreground: 0 0% 100%;
+    --primary: 220 100% 78%;
+    --muted-foreground: 0 0% 86%;
+    --border: 0 0% 68%;
+    --input: 0 0% 74%;
+    --ring: 50 100% 60%;
+  }
+
   * {
     @apply border-border;
   }
@@ -168,6 +197,12 @@
   animation: flowforge-dash 0.8s linear infinite;
 }
 
+/* Arrowheads stay solid and still; only the line itself animates. */
+.react-flow__arrowhead polyline {
+  stroke-dasharray: none;
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .flowforge-edge-animated {
     animation: none;
@@ -248,3 +283,21 @@
   background-color: hsl(var(--muted-foreground) / 0.5);
 }
 
+/* ---------- High contrast ---------- */
+.high-contrast :focus-visible {
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+.high-contrast .flowforge-shape-surface {
+  outline: 1.5px solid hsl(var(--foreground) / 0.75);
+}
+
+.high-contrast .react-flow__node.selected .flowforge-shape-surface {
+  outline: 3px solid hsl(var(--ring));
+}
+
+.high-contrast .react-flow__edge.selected .react-flow__edge-path,
+.high-contrast .react-flow__edge:focus-visible .react-flow__edge-path {
+  filter: drop-shadow(0 0 2px hsl(var(--ring)));
+}

@@ -14,6 +14,11 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
   - High-resolution PNG (`2×`, `3×`, `4×` + transparent option), Copy PNG to clipboard, and Vector SVG
   - `.excalidraw` export/import, `.drawio` export/import, Mermaid (`.mmd`) export/import, Docker Compose & OpenAPI import
   - Interactive HTML report, single/multi-sheet PDF, Markdown, CSV, WebM walkthrough recording, shareable URLs (`#state=...`), and full workbook backups
+- **Sharing, templates & offline**:
+  - Share links with a permission (view / comment / edit) and an expiry (1, 7, 30 days or a custom date). There are no accounts, so these limits are enforced by the app, not a server: someone who edits the link can remove them.
+  - "Save as template" from any sheet; "My & team templates" in the library (rename, delete, export/import `.flowforge-template.json` files to share with a team). Templates are stored in the browser, also in server mode.
+  - Installable app with offline support (service worker generated at build time); in server mode, edits made offline are kept in the browser and synced on reconnect.
+  - Undo history panel: a list of recent changes you can click to jump back (or forward) to.
 
 ## Deploy to Cloudflare Pages
 
@@ -148,7 +153,7 @@ If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `app
 ### Layout
 
 - **Top bar** – board selector, search, 2D/3D toggle, Present, Export, theme, keyboard help, your name.
-- **Left toolbar** – add role, auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo.
+- **Left toolbar** – add role, auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo and the undo history panel.
 - **Canvas** – the graph.
 - **Right panel** – details of whatever is selected (collapsible). With nothing selected it shows a board overview.
 

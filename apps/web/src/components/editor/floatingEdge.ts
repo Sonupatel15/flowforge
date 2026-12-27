@@ -137,6 +137,129 @@ export function computeEdgeEndpoints(
   };
 }
 
+export interface LShapeRoute {
+  sourceX: number;
+  sourceY: number;
+  targetX: number;
+  targetY: number;
+  cornerX: number;
+  cornerY: number;
+}
+
+/** `hv` = leave the source horizontally, then turn vertical into the target; `vh` is the reverse. */
+type LOrientation = 'hv' | 'vh';
+
+function centerOf(box: NodeBox): XYPosition {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+function lRouteFor(
+  orientation: LOrientation,
+  sourceBox: NodeBox,
+  targetBox: NodeBox,
+  pinnedSource: XYPosition | null,
+  pinnedTarget: XYPosition | null,
+): LShapeRoute {
+  const sourceCenter = centerOf(sourceBox);
+  const targetCenter = centerOf(targetBox);
+  if (orientation === 'hv') {
+    // Corner shares the source's row and the target's column.
+    const cornerY = pinnedSource?.y ?? sourceCenter.y;
+    const cornerX = pinnedTarget?.x ?? targetCenter.x;
+    const sourceX =
+      pinnedSource?.x ?? (cornerX >= sourceCenter.x ? sourceBox.x + sourceBox.width : sourceBox.x);
+    const targetY =
+      pinnedTarget?.y ?? (cornerY <= targetCenter.y ? targetBox.y : targetBox.y + targetBox.height);
+    return { sourceX, sourceY: cornerY, targetX: cornerX, targetY, cornerX, cornerY };
+  }
+  const cornerX = pinnedSource?.x ?? sourceCenter.x;
+  const cornerY = pinnedTarget?.y ?? targetCenter.y;
+  const sourceY =
+    pinnedSource?.y ?? (cornerY >= sourceCenter.y ? sourceBox.y + sourceBox.height : sourceBox.y);
+  const targetX =
+    pinnedTarget?.x ?? (cornerX <= targetCenter.x ? targetBox.x : targetBox.x + targetBox.width);
+  return { sourceX: cornerX, sourceY, targetX, targetY: cornerY, cornerX, cornerY };
+}
+
+function insideBox(box: NodeBox, point: XYPosition): boolean {
+  return (
+    point.x > box.x &&
+    point.x < box.x + box.width &&
+    point.y > box.y &&
+    point.y < box.y + box.height
+  );
+}
+
+/** An L-route is clean when its corner sits outside both boxes and each leg leaves its box outward. */
+function isCleanLRoute(route: LShapeRoute, sourceBox: NodeBox, targetBox: NodeBox): boolean {
+  const corner = { x: route.cornerX, y: route.cornerY };
+  return !insideBox(sourceBox, corner) && !insideBox(targetBox, corner);
+}
+
+function orientationForSide(side: AnchorSide, end: 'source' | 'target'): LOrientation {
+  const horizontalSide = side === 'left' || side === 'right';
+  // A source on a left/right side starts horizontally; a target on a left/right side ends horizontally.
+  if (end === 'source') {
+    return horizontalSide ? 'hv' : 'vh';
+  }
+  return horizontalSide ? 'vh' : 'hv';
+}
+
+/**
+ * L-shaped (one bend) route between two boxes, in whichever direction the nodes sit.
+ * Pinned anchors decide the bend direction; otherwise `preferNear` (a dragged handle) picks the
+ * corner closest to it, else a clean route that `isBlocked` does not reject (e.g. one crossing
+ * another card), preferring the longer distance. Returns null when the boxes overlap so much that
+ * no single-bend route fits; callers fall back to an elbow path.
+ */
+export function computeLShapeRoute(
+  sourceBox: NodeBox,
+  targetBox: NodeBox,
+  sourceAnchor?: EdgeAnchor | null,
+  targetAnchor?: EdgeAnchor | null,
+  preferNear?: XYPosition | null,
+  isBlocked?: (route: LShapeRoute) => boolean,
+): LShapeRoute | null {
+  const pinnedSource = sourceAnchor ? anchorPoint(sourceBox, sourceAnchor) : null;
+  const pinnedTarget = targetAnchor ? anchorPoint(targetBox, targetAnchor) : null;
+  const routes: Record<LOrientation, LShapeRoute> = {
+    hv: lRouteFor('hv', sourceBox, targetBox, pinnedSource, pinnedTarget),
+    vh: lRouteFor('vh', sourceBox, targetBox, pinnedSource, pinnedTarget),
+  };
+
+  if (sourceAnchor) {
+    return routes[orientationForSide(sourceAnchor.side, 'source')];
+  }
+  if (targetAnchor) {
+    return routes[orientationForSide(targetAnchor.side, 'target')];
+  }
+
+  const clean = (['hv', 'vh'] as const).filter((key) =>
+    isCleanLRoute(routes[key], sourceBox, targetBox),
+  );
+  if (clean.length === 0) {
+    return null;
+  }
+  if (preferNear) {
+    const distance = (key: LOrientation): number =>
+      Math.hypot(routes[key].cornerX - preferNear.x, routes[key].cornerY - preferNear.y);
+    return routes[clean.reduce((best, key) => (distance(key) < distance(best) ? key : best))];
+  }
+  if (clean.length === 1) {
+    return routes[clean[0]];
+  }
+  const sourceCenter = centerOf(sourceBox);
+  const targetCenter = centerOf(targetBox);
+  const wider =
+    Math.abs(targetCenter.x - sourceCenter.x) >= Math.abs(targetCenter.y - sourceCenter.y);
+  const preferred: LOrientation = wider ? 'hv' : 'vh';
+  const other: LOrientation = wider ? 'vh' : 'hv';
+  if (isBlocked?.(routes[preferred]) && !isBlocked(routes[other])) {
+    return routes[other];
+  }
+  return routes[preferred];
+}
+
 export function nodeBox(node: InternalNode): NodeBox {
   return boxOf(node);
 }

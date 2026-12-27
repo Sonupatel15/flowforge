@@ -115,6 +115,7 @@ type BoardMeta = Pick<
   | 'customNodeTypes'
   | 'customEdgeTypes'
   | 'healthRules'
+  | 'votingSession'
 >;
 
 function readBoardMeta(raw: string | undefined): BoardMeta {
@@ -127,6 +128,7 @@ function readBoardMeta(raw: string | undefined): BoardMeta {
     customNodeTypes: meta.customNodeTypes ?? [],
     customEdgeTypes: meta.customEdgeTypes ?? [],
     healthRules: meta.healthRules ?? [],
+    votingSession: meta.votingSession ?? null,
   };
 }
 
@@ -169,6 +171,7 @@ const DEFAULT_NODE_PROPS: NodeProps = {
   codeLang: null,
   tableColumns: [],
   reactions: {},
+  reactors: {},
   sysMeta: null,
   customType: null,
 };
@@ -181,9 +184,18 @@ function nodeProps(node: RoleNode): NodeProps {
   return props as NodeProps;
 }
 
-type EdgeProps = Pick<ConnectionEdge, 'sourceAnchor' | 'targetAnchor' | 'customType'>;
+type EdgeProps = Pick<
+  ConnectionEdge,
+  'sourceAnchor' | 'targetAnchor' | 'routing' | 'waypoints' | 'customType'
+>;
 
-const DEFAULT_EDGE_PROPS: EdgeProps = { sourceAnchor: null, targetAnchor: null, customType: null };
+const DEFAULT_EDGE_PROPS: EdgeProps = {
+  sourceAnchor: null,
+  targetAnchor: null,
+  routing: null,
+  waypoints: null,
+  customType: null,
+};
 
 function toNode(row: NodeRow): RoleNode {
   return {
@@ -275,6 +287,8 @@ function edgeToRow(edge: ConnectionEdge): EdgeRow {
     props: JSON.stringify({
       sourceAnchor: edge.sourceAnchor ?? null,
       targetAnchor: edge.targetAnchor ?? null,
+      routing: edge.routing ?? null,
+      waypoints: edge.waypoints ?? null,
       customType: edge.customType ?? null,
     } satisfies EdgeProps),
     created_by: edge.createdBy,
@@ -315,6 +329,7 @@ function buildNode(boardId: string, input: CreateNodeInput, actor: string): Role
     codeLang: input.codeLang ?? null,
     tableColumns: input.tableColumns ?? [],
     reactions: input.reactions ?? {},
+    reactors: input.reactors ?? {},
     sysMeta: input.sysMeta ?? null,
     customType: input.customType ?? null,
     createdBy: input.createdBy ?? actor,
@@ -339,6 +354,8 @@ function buildEdge(boardId: string, input: CreateEdgeInput, actor: string): Conn
     controlPoint: input.controlPoint ?? null,
     sourceAnchor: input.sourceAnchor ?? null,
     targetAnchor: input.targetAnchor ?? null,
+    routing: input.routing ?? null,
+    waypoints: input.waypoints ?? null,
     customType: input.customType ?? null,
     createdBy: input.createdBy ?? actor,
     updatedAt: nowIso(),
@@ -534,6 +551,8 @@ export class BoardRepository {
       customNodeTypes: patch.customNodeTypes ?? current.customNodeTypes,
       customEdgeTypes: patch.customEdgeTypes ?? current.customEdgeTypes,
       healthRules: patch.healthRules ?? current.healthRules,
+      votingSession:
+        patch.votingSession !== undefined ? patch.votingSession : current.votingSession,
     };
     this.db
       .prepare(

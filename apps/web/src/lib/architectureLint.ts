@@ -8,6 +8,10 @@ export interface LintFinding {
   title: string;
   detail: string;
   nodeIds: string[];
+  /** Connections the finding is about, when it concerns specific links. */
+  edgeIds?: string[];
+  /** Per-item detail (node or connection id → short reason), e.g. which value breaks a rule. */
+  itemNotes?: Record<string, string>;
 }
 
 export interface ArchitectureReport {
@@ -88,6 +92,7 @@ export function analyzeArchitecture(
         detail:
           'Exposing a database directly to client apps is a security & scalability risk. Place an API Gateway or Backend Service in between.',
         nodeIds: [src.id, tgt.id],
+        edgeIds: [e.id],
       });
     }
   }

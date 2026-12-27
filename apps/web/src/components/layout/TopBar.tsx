@@ -2,28 +2,35 @@ import {
   BookOpen,
   Box,
   ChevronDown,
+  Circle,
   ClipboardPaste,
   Command,
+  Copy,
   Download,
   Eye,
   FileCode2,
+  FileDown,
   FileJson,
   FileSpreadsheet,
   FileText,
   FolderArchive,
   HelpCircle,
   ImageDown,
+  LayoutTemplate,
   Link,
   ListOrdered,
   Monitor,
   Moon,
+  Pencil,
   Play,
+  Presentation,
   Printer,
   Share2,
   SlidersHorizontal,
   Square,
   Sun,
   Table2,
+  Trash2,
   Upload,
   UserRound,
   Workflow,
@@ -32,6 +39,7 @@ import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
+import { TextPromptDialog } from '@/components/dialogs/TextPromptDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,8 +52,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Tooltip } from '@/components/ui/tooltip';
+import { useSheetAccess } from '@/hooks/useSheetAccess';
 import {
-  copyShareLink,
+  deleteStory,
+  duplicateStory,
   exportBoardCsv,
   exportBoardDrawio,
   exportBoardExcalidraw,
@@ -57,16 +67,23 @@ import {
   exportImage,
   exportWorkbookJson,
   importBoardFile,
+  renameStory,
   startCyclePreview,
   startPresentation,
 } from '@/lib/actions';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
+import { exportStory, startStoryRecording } from '@/lib/storyTools';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 import { type ThemePreference, useUiStore } from '@/store/uiStore';
 
+import { AppConnectivity } from './AppConnectivity';
+import { AttentionInbox } from './AttentionInbox';
 import { BoardMenu } from './BoardMenu';
+import { PresenceAvatars } from './PresenceAvatars';
 import { SearchBox } from './SearchBox';
+import { VotingSessionControl } from './VotingSessionControl';
 import { WorkshopTimer } from './WorkshopTimer';
 
 interface TopBarProps {
@@ -140,19 +157,60 @@ function ViewToggle(): React.JSX.Element {
   );
 }
 
+interface StoryRowActionProps {
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  destructive?: boolean;
+  onClick: () => void;
+}
+
+/** Small icon button inside a story's menu row that acts without starting the preview. */
+function StoryRowAction({
+  label,
+  icon: Icon,
+  destructive,
+  onClick,
+}: StoryRowActionProps): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      className={cn(
+        'rounded p-1 text-muted-foreground',
+        destructive
+          ? 'hover:bg-destructive/10 hover:text-destructive'
+          : 'hover:bg-foreground/10 hover:text-foreground',
+      )}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        onClick();
+      }}
+    >
+      <Icon className="size-3.5" />
+    </button>
+  );
+}
+
 function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
   const stories = useGraphStore((state) => state.stories);
   const cycles: PreviewCyclePreset[] = ['complete', 'feature', 'bug', 'revenue'];
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [namingRecording, setNamingRecording] = useState(false);
 
   return (
-    <DropdownMenu>
+    <>
+    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
       <DropdownMenuTrigger asChild>
         <Button size="sm" className="gap-1.5" aria-label="Preview">
           <Play /> <span className="hidden lg:inline">Preview</span>
           <ChevronDown className="opacity-70" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-72">
+      <DropdownMenuContent align="end" className="w-80">
         <DropdownMenuLabel>Quick Cycle Previews</DropdownMenuLabel>
         {cycles.map((preset) => (
           <DropdownMenuItem key={preset} onSelect={() => startCyclePreview(preset)}>
@@ -170,6 +228,49 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <Play />
             <span className="flex-1 truncate">{story.name}</span>
             <DropdownMenuShortcut>{story.steps.length} steps</DropdownMenuShortcut>
+            {story.steps.length > 0 && (
+              <span className="-mr-1 flex items-center">
+                <StoryRowAction
+                  label={`Export story “${story.name}” as PDF`}
+                  icon={FileDown}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void exportStory(story.id, 'print');
+                  }}
+                />
+                <StoryRowAction
+                  label={`Export story “${story.name}” as slides (HTML)`}
+                  icon={Presentation}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void exportStory(story.id, 'slides');
+                  }}
+                />
+              </span>
+            )}
+            {!readOnly && (
+              <span className="-mr-1 flex items-center">
+                <StoryRowAction
+                  label={`Rename story “${story.name}”`}
+                  icon={Pencil}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setRenaming({ id: story.id, name: story.name });
+                  }}
+                />
+                <StoryRowAction
+                  label={`Duplicate story “${story.name}”`}
+                  icon={Copy}
+                  onClick={() => void duplicateStory(story.id)}
+                />
+                <StoryRowAction
+                  label={`Delete story “${story.name}”`}
+                  icon={Trash2}
+                  destructive
+                  onClick={() => void deleteStory(story.id)}
+                />
+              </span>
+            )}
           </DropdownMenuItem>
         ))}
         {!readOnly && (
@@ -178,10 +279,41 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <DropdownMenuItem onSelect={() => useUiStore.getState().setStoryEditorOpen(true)}>
               <ListOrdered /> Arrange preview order &amp; stories…
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setNamingRecording(true)}>
+              <Circle className="fill-red-500 text-red-500" /> Record a story from clicks…
+            </DropdownMenuItem>
           </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+    <TextPromptDialog
+      open={renaming !== null}
+      title="Rename story"
+      label="Story name"
+      initialValue={renaming?.name ?? ''}
+      confirmLabel="Rename"
+      onConfirm={(name) => {
+        if (renaming) {
+          void renameStory(renaming.id, name);
+        }
+      }}
+      onOpenChange={(open) => {
+        if (!open) {
+          setRenaming(null);
+        }
+      }}
+    />
+    <TextPromptDialog
+      open={namingRecording}
+      title="Record a story from clicks"
+      description="After you start, click cards and connections in order; each click adds a step. Press Done to save or Esc to cancel."
+      label="Story name"
+      initialValue={`Story ${stories.length + 1}`}
+      confirmLabel="Start recording"
+      onConfirm={(name) => startStoryRecording({ name })}
+      onOpenChange={setNamingRecording}
+    />
+    </>
   );
 }
 
@@ -267,9 +399,14 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => void copyShareLink()}>
-            <Link /> Copy shareable link
+          <DropdownMenuItem onSelect={() => usePlatformUiStore.getState().setShareDialogOpen(true)}>
+            <Link /> Share link (permission &amp; expiry)…
           </DropdownMenuItem>
+          {!readOnly && (
+            <DropdownMenuItem onSelect={() => usePlatformUiStore.getState().setSaveTemplateOpen(true)}>
+              <LayoutTemplate /> Save sheet as template…
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <input
@@ -293,6 +430,7 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
 export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
   const userName = useUiStore((state) => state.userName);
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const canCommentOnly = useSheetAccess().grant?.permission === 'comment';
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 overflow-x-auto overflow-y-hidden border-b bg-background px-2 sm:px-3">
@@ -307,7 +445,7 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
         <BoardMenu readOnly={readOnly} />
         {readOnly && (
           <Badge variant="secondary" className="shrink-0 gap-1">
-            <Eye className="size-3" /> View only
+            <Eye className="size-3" /> {canCommentOnly ? 'View & comment' : 'View only'}
           </Badge>
         )}
       </div>
@@ -319,6 +457,10 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
 
       {/* Right: Tools, Guide, Commands, View, Export & User */}
       <div className="flex shrink-0 items-center gap-1.5">
+        <PresenceAvatars />
+        <AttentionInbox />
+        <VotingSessionControl readOnly={readOnly} />
+        <AppConnectivity />
         <WorkshopTimer />
         <Tooltip
           content="Platform Guide & Instructions"

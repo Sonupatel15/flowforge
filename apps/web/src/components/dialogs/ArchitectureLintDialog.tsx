@@ -13,9 +13,12 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { renderedSizeOf, revealNode } from '@/lib/actions';
 import { analyzeArchitecture, buildSequenceDiagram } from '@/lib/architectureLint';
+import { edgeTitle } from '@/lib/boardSearch';
 import { costBreakdown, formatCost, isContainer, nodeCost, sheetCostTotal } from '@/lib/cost';
+import { findingTargets } from '@/lib/lintMarkers';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
+import { useViewAidsStore } from '@/store/viewAidsStore';
 
 import { HealthRulesEditor } from './HealthRulesEditor';
 
@@ -41,8 +44,16 @@ export function ArchitectureLintDialog({ readOnly }: { readOnly: boolean }): Rea
   const open = useUiStore((state) => state.architectureLintOpen);
   const setOpen = useUiStore((state) => state.setArchitectureLintOpen);
 
+  function handleOpenChange(next: boolean): void {
+    setOpen(next);
+    if (!next) {
+      // A badge on the canvas focuses one item; the next opening shows everything again.
+      useViewAidsStore.getState().setLintFocusId(null);
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -54,7 +65,7 @@ export function ArchitectureLintDialog({ readOnly }: { readOnly: boolean }): Rea
             critical-path latency, and sequence diagram export.
           </DialogDescription>
         </DialogHeader>
-        <ArchitectureLintBody readOnly={readOnly} onClose={() => setOpen(false)} />
+        <ArchitectureLintBody readOnly={readOnly} onClose={() => handleOpenChange(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -71,6 +82,8 @@ function ArchitectureLintBody({
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
   const healthRules = useGraphStore((state) => state.healthRules);
+  const lintFocusId = useViewAidsStore((state) => state.lintFocusId);
+  const setLintFocusId = useViewAidsStore((state) => state.setLintFocusId);
   const [copiedSeq, setCopiedSeq] = useState(false);
 
   const report = useMemo(
@@ -89,6 +102,21 @@ function ArchitectureLintBody({
   }, [nodes]);
   const sequenceCode = useMemo(() => buildSequenceDiagram(nodes, edges), [nodes, edges]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const focusName = useMemo(() => {
+    if (!lintFocusId) {
+      return null;
+    }
+    const node = byId.get(lintFocusId);
+    if (node) {
+      return node.title || 'Untitled';
+    }
+    const edge = edges.find((candidate) => candidate.id === lintFocusId);
+    return edge ? edgeTitle(edge, byId) : null;
+  }, [lintFocusId, byId, edges]);
+  const visibleFindings =
+    lintFocusId && focusName
+      ? report.findings.filter((finding) => findingTargets(finding, lintFocusId))
+      : report.findings;
 
   async function handleCopySequence(): Promise<void> {
     try {
@@ -153,14 +181,34 @@ function ArchitectureLintBody({
           </div>
         )}
 
+        {lintFocusId && focusName && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+          >
+            <span>
+              Showing {visibleFindings.length} of {report.findings.length} findings for{' '}
+              <span className="font-semibold">{focusName}</span>
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 px-2 text-xs"
+              onClick={() => setLintFocusId(null)}
+            >
+              Show all
+            </Button>
+          </div>
+        )}
+
         <div className="max-h-64 space-y-2 overflow-y-auto">
-          {report.findings.length === 0 ? (
+          {visibleFindings.length === 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-5 shrink-0" />
               <span>No SPOFs, circular dependencies, or architectural anti-patterns found!</span>
             </div>
           ) : (
-            report.findings.map((finding) => (
+            visibleFindings.map((finding) => (
               <div
                 key={finding.id}
                 className="flex items-start gap-2.5 rounded-lg border bg-card p-3 text-xs"

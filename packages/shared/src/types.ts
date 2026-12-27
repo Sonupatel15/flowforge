@@ -16,6 +16,7 @@ import type {
   CustomNodeTypeSchema,
   EdgeAnchorSchema,
   EdgeDirectionSchema,
+  EdgeRoutingSchema,
   EdgeStyleSchema,
   EdgeTypeSchema,
   FillStyleSchema,
@@ -26,6 +27,8 @@ import type {
   NodeCategorySchema,
   NodeShapeSchema,
   PositionSchema,
+  PresenceMessageSchema,
+  PresencePeerSchema,
   RoleNodeSchema,
   StorySchema,
   StoryStepSchema,
@@ -37,6 +40,7 @@ import type {
   UpdateCommentInputSchema,
   UpdateEdgeInputSchema,
   UpdateNodeInputSchema,
+  VotingSessionSchema,
   WorkbookExportSchema,
 } from './schemas.js';
 
@@ -44,6 +48,7 @@ export type NodeCategory = z.infer<typeof NodeCategorySchema>;
 export type EdgeType = z.infer<typeof EdgeTypeSchema>;
 export type EdgeDirection = z.infer<typeof EdgeDirectionSchema>;
 export type EdgeStyle = z.infer<typeof EdgeStyleSchema>;
+export type EdgeRouting = z.infer<typeof EdgeRoutingSchema>;
 export type NodeShape = z.infer<typeof NodeShapeSchema>;
 export type FillStyle = z.infer<typeof FillStyleSchema>;
 export type StrokeStyle = z.infer<typeof StrokeStyleSchema>;
@@ -66,6 +71,9 @@ export type ConnectionEdge = z.infer<typeof ConnectionEdgeSchema>;
 export type StoryStep = z.infer<typeof StoryStepSchema>;
 export type Story = z.infer<typeof StorySchema>;
 export type BoardComment = z.infer<typeof BoardCommentSchema>;
+export type VotingSession = z.infer<typeof VotingSessionSchema>;
+export type PresencePeer = z.infer<typeof PresencePeerSchema>;
+export type PresenceMessage = z.infer<typeof PresenceMessageSchema>;
 export type Board = z.infer<typeof BoardSchema>;
 export type BoardSummary = z.infer<typeof BoardSummarySchema>;
 export type BoardEvent = z.infer<typeof BoardEventSchema>;

@@ -1,4 +1,10 @@
-import { CATEGORY_META, EDGE_TYPE_META, EDGE_TYPES, NODE_CATEGORIES } from '@flowforge/shared';
+import {
+  CATEGORY_META,
+  EDGE_ROUTINGS,
+  EDGE_TYPE_META,
+  EDGE_TYPES,
+  NODE_CATEGORIES,
+} from '@flowforge/shared';
 import {
   Activity,
   ArrowDownWideNarrow,
@@ -14,10 +20,13 @@ import {
   FileJson,
   Filter,
   Flame,
+  Grid2x2Check,
   Grid3X3,
   Hand,
   Heading1,
   Highlighter,
+  History,
+  LayoutGrid,
   Link2,
   ListTree,
   type LucideIcon,
@@ -29,10 +38,13 @@ import {
   Network,
   PenTool,
   Plus,
+  RectangleHorizontal,
   Redo2,
+  Route,
   Rows3,
   ShieldAlert,
   SlidersHorizontal,
+  Square,
   SquareDashed,
   StickyNote,
   Type,
@@ -46,23 +58,36 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
-import { addStencilNode, addSwimlane, runAutoLayout } from '@/lib/actions';
+import { handleRadioGroupKeyDown } from '@/lib/a11y';
+import {
+  addStencilNode,
+  addSwimlane,
+  rerouteAllConnections,
+  runAutoLayout,
+  runPackLayout,
+  runTidyUp,
+} from '@/lib/actions';
+import { EDGE_ROUTING_DESCRIPTIONS, EDGE_ROUTING_LABELS } from '@/lib/edgeRouting';
+import { LAYOUT_SPACINGS, type LayoutSpacing } from '@/lib/layout';
 import { type StencilItem, SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
 import { cn, modKeyLabel } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 import {
   type CanvasBackground,
   type EdgeRouting,
   type InfraImportFormat,
   useUiStore,
 } from '@/store/uiStore';
+import { useEdgeColorResolver, useViewAidsStore } from '@/store/viewAidsStore';
 
 interface ToolButtonProps {
   label: string;
@@ -133,6 +158,9 @@ interface ToolGroupButtonProps {
   /** Icon shown when no variant is active. */
   icon: LucideIcon;
   variants: ToolVariant[];
+  disabled?: boolean;
+  /** Extra controls under the options, e.g. a setting shared by all of them. */
+  footer?: React.ReactNode;
 }
 
 /**
@@ -145,6 +173,8 @@ function ToolGroupButton({
   description,
   icon,
   variants,
+  disabled,
+  footer,
 }: ToolGroupButtonProps): React.JSX.Element {
   const activeVariant = variants.find((variant) => variant.active);
   const Icon = activeVariant?.icon ?? icon;
@@ -157,6 +187,7 @@ function ToolGroupButton({
             size="icon"
             aria-label={`${label} — ${variants.length} options`}
             aria-haspopup="menu"
+            disabled={disabled}
             className={cn(
               'relative size-10 shrink-0 sm:size-11',
               activeVariant && 'bg-primary/15 text-primary ring-1 ring-primary/40',
@@ -182,7 +213,10 @@ function ToolGroupButton({
             >
               <VariantIcon className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 flex-1">
-                <span className="block text-sm">{variant.label}</span>
+                <span className="block text-sm">
+                  {variant.label}
+                  {variant.active && <span className="sr-only"> (current)</span>}
+                </span>
                 {variant.description && (
                   <span className="block text-[11px] leading-snug text-muted-foreground">
                     {variant.description}
@@ -193,8 +227,53 @@ function ToolGroupButton({
             </DropdownMenuItem>
           );
         })}
+        {footer && (
+          <>
+            <DropdownMenuSeparator />
+            {footer}
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+const SPACING_LABELS: Record<LayoutSpacing, string> = {
+  tight: 'Tight',
+  normal: 'Normal',
+  airy: 'Airy',
+};
+
+/** Gap size used by every auto-layout and packing option (remembered per browser). */
+function LayoutSpacingPicker(): React.JSX.Element {
+  const layoutSpacing = useUiStore((state) => state.layoutSpacing);
+  const setLayoutSpacing = useUiStore((state) => state.setLayoutSpacing);
+  return (
+    <div className="space-y-1.5 px-2 py-1.5">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        Spacing
+      </div>
+      {/* Menu items (not plain buttons) so the menu's arrow keys reach them; picking keeps the menu open. */}
+      <div className="flex rounded-md bg-muted p-0.5" role="group" aria-label="Layout spacing">
+        {LAYOUT_SPACINGS.map((spacing) => (
+          <DropdownMenuItem
+            key={spacing}
+            role="menuitemradio"
+            aria-checked={layoutSpacing === spacing}
+            onSelect={(event) => {
+              event.preventDefault();
+              setLayoutSpacing(spacing);
+            }}
+            className={cn(
+              'flex-1 justify-center rounded px-2 py-1 text-xs font-medium text-muted-foreground transition-colors focus:bg-background/70',
+              layoutSpacing === spacing && 'bg-background text-foreground shadow-sm',
+            )}
+          >
+            {SPACING_LABELS[spacing]}
+          </DropdownMenuItem>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -219,12 +298,12 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
   const setShowCardValue = useUiStore((state) => state.setShowCardValue);
   const showEdgeFlow = useUiStore((state) => state.showEdgeFlow);
   const setShowEdgeFlow = useUiStore((state) => state.setShowEdgeFlow);
+  const showLineBridges = useUiStore((state) => state.showLineBridges);
+  const setShowLineBridges = useUiStore((state) => state.setShowLineBridges);
 
-  const routingOptions: Array<{ value: EdgeRouting; label: string }> = [
-    { value: 'bezier', label: 'Curved' },
-    { value: 'smoothstep', label: 'Elbow' },
-    { value: 'straight', label: 'Straight' },
-  ];
+  const routingOptions: Array<{ value: EdgeRouting; label: string }> = EDGE_ROUTINGS.map(
+    (value) => ({ value, label: EDGE_ROUTING_LABELS[value] }),
+  );
 
   const backgroundOptions: Array<{ value: CanvasBackground; label: string }> = [
     { value: 'dots', label: 'Dots' },
@@ -236,7 +315,7 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
     <Popover>
       <Tooltip
         content="Canvas & Display Options"
-        description="Change connector routing (Curved/Elbow/Straight), background grid, and card I/O visibility."
+        description="Change connector routing (Curved, Elbow, Straight, L-shape, Z-shape, Smart), background grid, and card I/O visibility."
         side="right"
       >
         <PopoverTrigger asChild>
@@ -259,13 +338,20 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Connector style
           </h3>
-          <div className="flex rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Connector style">
+          <div
+            className="grid grid-cols-3 gap-0.5 rounded-md bg-muted p-0.5"
+            role="radiogroup"
+            aria-label="Connector style"
+            onKeyDown={handleRadioGroupKeyDown}
+          >
             {routingOptions.map((option) => (
               <button
                 key={option.value}
                 type="button"
                 role="radio"
                 aria-checked={edgeRouting === option.value}
+                tabIndex={edgeRouting === option.value ? 0 : -1}
+                title={EDGE_ROUTING_DESCRIPTIONS[option.value]}
                 onClick={() => setEdgeRouting(option.value)}
                 className={cn(
                   'flex-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground transition-colors',
@@ -276,6 +362,18 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
               </button>
             ))}
           </div>
+          {!readOnly && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 w-full gap-1.5 text-xs"
+              onClick={rerouteAllConnections}
+              title="Switch every connection on this sheet to Smart routing (one undo step)"
+            >
+              <Route className="size-3.5" />
+              Re-route all lines around cards
+            </Button>
+          )}
         </section>
 
         <section className="space-y-2">
@@ -286,6 +384,7 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
             className="flex rounded-md bg-muted p-0.5"
             role="radiogroup"
             aria-label="Canvas background"
+            onKeyDown={handleRadioGroupKeyDown}
           >
             {backgroundOptions.map((option) => (
               <button
@@ -293,6 +392,7 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
                 type="button"
                 role="radio"
                 aria-checked={canvasBackground === option.value}
+                tabIndex={canvasBackground === option.value ? 0 : -1}
                 onClick={() => setCanvasBackground(option.value)}
                 className={cn(
                   'flex-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground transition-colors',
@@ -333,6 +433,19 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
               aria-label="Show flow text on links"
             />
           </label>
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+            <div>
+              <div>Line bridges at crossings</div>
+              <div className="text-[11px] text-muted-foreground">
+                Straight & right-angled lines hop where they cross
+              </div>
+            </div>
+            <Switch
+              checked={showLineBridges}
+              onCheckedChange={setShowLineBridges}
+              aria-label="Line bridges at crossings"
+            />
+          </label>
           {!readOnly && (
             <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
               <div>
@@ -349,8 +462,66 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
             </label>
           )}
         </section>
+
+        <ReviewAndAccessibilityOptions />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Lint badges, high contrast and colour-blind-safe colours (remembered per browser). */
+function ReviewAndAccessibilityOptions(): React.JSX.Element {
+  const showLintBadges = useViewAidsStore((state) => state.showLintBadges);
+  const setShowLintBadges = useViewAidsStore((state) => state.setShowLintBadges);
+  const highContrast = useViewAidsStore((state) => state.highContrast);
+  const setHighContrast = useViewAidsStore((state) => state.setHighContrast);
+  const colorBlindSafe = useViewAidsStore((state) => state.colorBlindSafe);
+  const setColorBlindSafe = useViewAidsStore((state) => state.setColorBlindSafe);
+  return (
+    <section className="space-y-2.5">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Review & accessibility
+      </h3>
+      <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+        <div>
+          <div>Show health warnings on canvas</div>
+          <div className="text-[11px] text-muted-foreground">
+            Badges on cards and links that break a health rule
+          </div>
+        </div>
+        <Switch
+          checked={showLintBadges}
+          onCheckedChange={setShowLintBadges}
+          aria-label="Show architecture health warnings on the canvas"
+        />
+      </label>
+      <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+        <div>
+          <div>High contrast</div>
+          <div className="text-[11px] text-muted-foreground">
+            Stronger borders, text and focus rings
+          </div>
+        </div>
+        <Switch
+          checked={highContrast}
+          onCheckedChange={setHighContrast}
+          aria-label="High contrast mode"
+        />
+      </label>
+      <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+        <div>
+          <div>Colour-blind-safe link colours</div>
+          <div className="text-[11px] text-muted-foreground">
+            Okabe–Ito palette for connection types
+          </div>
+        </div>
+        <Switch
+          checked={colorBlindSafe}
+          onCheckedChange={setColorBlindSafe}
+          aria-label="Colour-blind-safe connection colours"
+        />
+      </label>
+    </section>
   );
 }
 
@@ -364,6 +535,7 @@ function FilterPopover({ readOnly }: { readOnly: boolean }): React.JSX.Element {
   const toggleCategory = useUiStore((state) => state.toggleCategory);
   const toggleEdgeType = useUiStore((state) => state.toggleEdgeType);
   const resetFilters = useUiStore((state) => state.resetFilters);
+  const resolveEdgeColor = useEdgeColorResolver();
   const activeFilterCount =
     hiddenCategories.length + hiddenEdgeTypes.length + hiddenCustomTypes.length;
 
@@ -422,7 +594,7 @@ function FilterPopover({ readOnly }: { readOnly: boolean }): React.JSX.Element {
             <label key={edgeType} className="flex cursor-pointer items-center gap-2 text-sm">
               <span
                 className="h-1 w-4 rounded"
-                style={{ backgroundColor: EDGE_TYPE_META[edgeType].color }}
+                style={{ backgroundColor: resolveEdgeColor(edgeType) }}
               />
               <span className="flex-1">{EDGE_TYPE_META[edgeType].label}</span>
               <Switch
@@ -493,6 +665,7 @@ interface LeftToolbarProps {
 export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
   const canUndo = useGraphStore((state) => state.past.length > 0);
   const canRedo = useGraphStore((state) => state.future.length > 0);
+  const historyPanelOpen = usePlatformUiStore((state) => state.historyPanelOpen);
   const viewMode = useUiStore((state) => state.viewMode);
   const canvasTool = useUiStore((state) => state.canvasTool);
   const setCanvasTool = useUiStore((state) => state.setCanvasTool);
@@ -709,19 +882,54 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
               })),
             ]}
           />
-          <ToolButton
-            label="Auto-Layout Top-Down (L)"
-            description="Automatically arrange all nodes into a clean top-to-bottom hierarchy."
-            icon={ArrowDownWideNarrow}
-            onClick={() => runAutoLayout('TB')}
+          <ToolGroupButton
+            label="Arrange & Auto-Layout"
+            description="Top-down, left-right, pack into a rectangle / square, or tidy up onto the grid. With 2+ roles selected, only the selection is arranged."
+            icon={LayoutGrid}
             disabled={!is2D}
-          />
-          <ToolButton
-            label="Auto-Layout Left-Right (Shift+L)"
-            description="Automatically arrange all nodes into a clean left-to-right flow."
-            icon={ArrowRightLeft}
-            onClick={() => runAutoLayout('LR')}
-            disabled={!is2D}
+            footer={<LayoutSpacingPicker />}
+            variants={[
+              {
+                id: 'layout-tb',
+                label: 'Top-down (vertical)',
+                description: 'Hierarchy flowing top → bottom',
+                shortcut: 'L',
+                icon: ArrowDownWideNarrow,
+                onSelect: () => runAutoLayout('TB'),
+              },
+              {
+                id: 'layout-lr',
+                label: 'Left-right (horizontal)',
+                description: 'Flow running left → right',
+                shortcut: '⇧L',
+                icon: ArrowRightLeft,
+                onSelect: () => runAutoLayout('LR'),
+              },
+              {
+                id: 'pack-screen',
+                label: 'Fit into rectangle',
+                description: 'Compact grid shaped like your screen, even spacing',
+                shortcut: 'Alt+L',
+                icon: RectangleHorizontal,
+                onSelect: () => runPackLayout('screen'),
+              },
+              {
+                id: 'pack-square',
+                label: 'Fit into square',
+                description: 'Compact square grid, even spacing',
+                shortcut: 'Alt+⇧L',
+                icon: Square,
+                onSelect: () => runPackLayout('square'),
+              },
+              {
+                id: 'tidy',
+                label: 'Tidy up',
+                description: 'Snap to the grid and line up near-aligned rows / columns, moving items only slightly',
+                shortcut: 'Alt+T',
+                icon: Grid2x2Check,
+                onSelect: runTidyUp,
+              },
+            ]}
           />
           {is2D && (
             <>
@@ -803,6 +1011,13 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
             icon={Redo2}
             onClick={() => useGraphStore.getState().redo()}
             disabled={!canRedo}
+          />
+          <ToolButton
+            label={historyPanelOpen ? 'Hide Undo History' : 'Show Undo History'}
+            description="A list of recent changes on this sheet; click one to jump back to it."
+            icon={History}
+            active={historyPanelOpen}
+            onClick={() => usePlatformUiStore.getState().setHistoryPanelOpen(!historyPanelOpen)}
           />
         </>
       )}

@@ -1,10 +1,13 @@
 import type {
+  ConnectionEdge,
   CreateBoardInput,
   CreateCommentInput,
   CustomEdgeType,
   CustomNodeType,
+  EdgeAnchor,
   HealthRule,
   Position,
+  RoleNode,
   Story,
 } from '@flowforge/shared';
 import { NODE_SHAPE_META } from '@flowforge/shared';
@@ -13,12 +16,6 @@ import { toast } from 'sonner';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
-import {
-  AGENT_EXAMPLE_FILE_NAME,
-  AGENT_INSTRUCTIONS_FILE_BASENAME,
-  buildAgentExampleWorkbook,
-  buildAgentInstructionsMarkdown,
-} from './agentInstructions';
 import { api, isLocalStorageMode } from './api';
 import {
   buildBoardExport,
@@ -29,11 +26,19 @@ import {
   parseImportFile,
   summarizeImport,
 } from './boardFile';
+import {
+  blockEdges,
+  expandBlockPositions,
+  groupLayoutBlocks,
+  keepInLanes,
+  type SameSizeMode,
+  sameSizePatch,
+  sizeableNodes,
+} from './containers';
 import { mergeTypes, syncElementsToTypes } from './customTypes';
 import { downloadText, readFileAsText } from './download';
 import { buildDrawioExport } from './drawioExport';
 import { buildExcalidrawExport } from './excalidrawInterop';
-import { buildBoardCsv, buildStandaloneHtmlReport } from './exportReport';
 import {
   buildCyclePreviewStory,
   formatAnalysisMarkdown,
@@ -45,14 +50,21 @@ import { parseDrawioXml } from './infraImport';
 import { type NavDirection, nearestNodeInDirection } from './keyboardNav';
 import {
   type AlignMode,
+  boundingOrigin,
   computeAlignedPositions,
   computeAutoLayout,
   computeDistributedPositions,
+  computePackedPositions,
+  computeTidyPositions,
   type DistributeAxis,
   type LayoutDirection,
+  type NodeSize,
+  PACK_GAP,
+  SPACING_FACTOR,
 } from './layout';
 import { buildMermaidExport, parseMermaidFlowchart } from './mermaidInterop';
 import { buildBoardUrl, navigateHome, navigateToBoard } from './router';
+import { buildShareQuery, type ShareGrant } from './shareAccess';
 import { buildCompressedShareUrl } from './shareUrl';
 import {
   defaultSizeOf,
@@ -292,20 +304,260 @@ export function deleteSelection(): void {
   });
 }
 
+/** Reverses a connection; pinned anchors belong to their node, so they swap with the ends. */
+export function swapEdgeDirection(edgeId: string): void {
+  const { edges, updateEdge } = useGraphStore.getState();
+  const connection = edges.find((edge) => edge.id === edgeId);
+  if (!connection) {
+    return;
+  }
+  const reverseExists = edges.some(
+    (edge) => edge.source === connection.target && edge.target === connection.source,
+  );
+  if (reverseExists) {
+    toast.info('A connection already exists in the opposite direction.');
+    return;
+  }
+  updateEdge(edgeId, {
+    source: connection.target,
+    target: connection.source,
+    sourceAnchor: connection.targetAnchor ?? null,
+    targetAnchor: connection.sourceAnchor ?? null,
+  });
+}
+
+/**
+ * Moves one end of a connection onto another card (dragging an end handle onto it). Refuses
+ * self-loops and duplicates with a toast; returns whether the connection changed.
+ */
+export function reconnectEdgeEnd(
+  edgeId: string,
+  end: 'source' | 'target',
+  nodeId: string,
+  anchor: EdgeAnchor | null,
+): boolean {
+  const { edges, updateEdge } = useGraphStore.getState();
+  const connection = edges.find((edge) => edge.id === edgeId);
+  if (!connection) {
+    return false;
+  }
+  const source = end === 'source' ? nodeId : connection.source;
+  const target = end === 'target' ? nodeId : connection.target;
+  if (source === target) {
+    toast.info('A connection cannot start and end on the same card.');
+    return false;
+  }
+  const duplicate = edges.some(
+    (edge) => edge.id !== edgeId && edge.source === source && edge.target === target,
+  );
+  if (duplicate) {
+    toast.info('Those cards are already connected in this direction.');
+    return false;
+  }
+  updateEdge(edgeId, {
+    source,
+    target,
+    ...(end === 'source' ? { sourceAnchor: anchor } : { targetAnchor: anchor }),
+    controlPoint: null,
+    waypoints: null,
+  });
+  toast.success('Connection moved to the new card', {
+    action: { label: 'Undo', onClick: () => useGraphStore.getState().undo() },
+  });
+  return true;
+}
+
+/** Switches every connection on the sheet to Smart routing (one undo step). */
+export function rerouteAllConnections(): void {
+  const { edges, bulkUpdateEdges } = useGraphStore.getState();
+  if (edges.length === 0) {
+    toast.info('There are no connections on this sheet yet.');
+    return;
+  }
+  bulkUpdateEdges(
+    edges.map((edge) => edge.id),
+    { routing: 'smart', controlPoint: null, waypoints: null },
+  );
+  toast(`Re-routed ${edges.length} connection${edges.length === 1 ? '' : 's'} around cards`, {
+    action: { label: 'Undo', onClick: () => useGraphStore.getState().undo() },
+  });
+}
+
+/** Adds this browser's `emoji` vote to a node, or takes it back if it was already added here. */
+export function toggleMyReaction(nodeId: string, emoji: string): void {
+  const graph = useGraphStore.getState();
+  const node = graph.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) {
+    return;
+  }
+  const ui = useUiStore.getState();
+  const alreadyMine =
+    (ui.myReactions[nodeId] ?? []).includes(emoji) && (node.reactions?.[emoji] ?? 0) > 0;
+  const by = ui.userName.trim() || 'Anonymous';
+  if (alreadyMine) {
+    graph.removeReaction(nodeId, emoji, by);
+  } else {
+    graph.toggleReaction(nodeId, emoji, by);
+  }
+  ui.setMyReaction(nodeId, emoji, !alreadyMine);
+}
+
+export function clearNodeReactions(nodeId: string): void {
+  const node = useGraphStore.getState().nodes.find((candidate) => candidate.id === nodeId);
+  if (!node || Object.keys(node.reactions ?? {}).length === 0) {
+    return;
+  }
+  useGraphStore.getState().clearReactions(nodeId);
+  useUiStore.getState().clearMyReactions(nodeId);
+  toast('Reactions cleared', {
+    action: { label: 'Undo', onClick: () => useGraphStore.getState().undo() },
+  });
+}
+
+/** With 2+ roles selected, arranging only touches those; otherwise the whole sheet. */
+function arrangeScope(): { nodes: RoleNode[]; edges: ConnectionEdge[]; scoped: boolean } {
+  const { nodes, edges, selection } = useGraphStore.getState();
+  if (selection.nodeIds.length >= 2) {
+    const selected = new Set(selection.nodeIds);
+    return {
+      nodes: nodes.filter((node) => selected.has(node.id)),
+      edges: edges.filter((edge) => selected.has(edge.source) && selected.has(edge.target)),
+      scoped: true,
+    };
+  }
+  return { nodes, edges, scoped: false };
+}
+
+/** Rendered sizes for layout units (frames use their own box, not their contents). */
+function blockSizes(blocks: { units: RoleNode[] }): Map<string, NodeSize> {
+  const sizeOf = renderedSizeOf();
+  return new Map(blocks.units.map((node) => [node.id, sizeOf(node)]));
+}
+
+function applyArrangement(positions: Record<string, Position>, scoped: boolean): void {
+  document.body.classList.add('flowforge-layout-animating');
+  useGraphStore.getState().moveNodes(positions);
+  window.setTimeout(() => {
+    document.body.classList.remove('flowforge-layout-animating');
+    if (!scoped) {
+      getViewCommands().fitView();
+    }
+  }, LAYOUT_ANIMATION_MS);
+}
+
 export function runAutoLayout(direction: LayoutDirection): void {
-  const { nodes, edges, moveNodes } = useGraphStore.getState();
+  const { nodes, edges, scoped } = arrangeScope();
   if (nodes.length === 0) {
     return;
   }
-  const commands = getViewCommands();
-  const positions = computeAutoLayout(nodes, edges, direction, commands.getNodeSizes());
+  const spacing = SPACING_FACTOR[useUiStore.getState().layoutSpacing];
+  // A frame and its contents are laid out as one block.
+  const allNodes = useGraphStore.getState().nodes;
+  const blocks = groupLayoutBlocks(nodes, allNodes, renderedSizeOf());
+  const sizes = blockSizes(blocks);
+  let positions = computeAutoLayout(
+    blocks.units,
+    blockEdges(edges, blocks),
+    direction,
+    sizes,
+    spacing,
+  );
+  if (scoped) {
+    // Lay the selection out where it already is instead of at the sheet origin.
+    const from = boundingOrigin(blocks.units);
+    const laidOut = Object.values(positions);
+    const offsetX = from.x - Math.min(...laidOut.map((position) => position.x));
+    const offsetY = from.y - Math.min(...laidOut.map((position) => position.y));
+    positions = Object.fromEntries(
+      Object.entries(positions).map(([id, position]) => [
+        id,
+        { x: position.x + offsetX, y: position.y + offsetY },
+      ]),
+    );
+  }
+  applyArrangement(expandBlockPositions(positions, blocks, allNodes), scoped);
+}
 
+export type PackShape = 'square' | 'screen';
+
+/** Width ÷ height of the visible canvas, used to pack nodes so they fill the screen. */
+function canvasAspectRatio(): number {
+  const canvas = document.querySelector('.react-flow');
+  const rect = canvas?.getBoundingClientRect();
+  const width = rect?.width || window.innerWidth;
+  const height = rect?.height || window.innerHeight;
+  return height > 0 ? width / height : 1;
+}
+
+/**
+ * Packs roles into a compact square or screen-shaped grid with even spacing. Swimlanes are left
+ * alone (they are bands, not cells), and roles keep their flow order so neighbours stay close.
+ */
+export function runPackLayout(shape: PackShape): void {
+  const { nodes, edges, scoped } = arrangeScope();
+  const allNodes = useGraphStore.getState().nodes;
+  const blocks = groupLayoutBlocks(
+    nodes.filter((node) => node.shape !== 'lane'),
+    allNodes,
+    renderedSizeOf(),
+  );
+  const packable = blocks.units;
+  if (packable.length < 2) {
+    toast.info('Nothing to pack — add or select at least two roles.');
+    return;
+  }
+  const sizes = blockSizes(blocks);
+  const flowOrder = computeAutoLayout(packable, blockEdges(edges, blocks), 'TB', sizes);
+  const ordered = [...packable].sort((a, b) => {
+    const pa = flowOrder[a.id];
+    const pb = flowOrder[b.id];
+    return pa.y - pb.y || pa.x - pb.x;
+  });
+  const aspectRatio = shape === 'square' ? 1 : canvasAspectRatio();
+  const gap = PACK_GAP * SPACING_FACTOR[useUiStore.getState().layoutSpacing];
+  const positions = computePackedPositions(
+    ordered,
+    aspectRatio,
+    boundingOrigin(packable),
+    sizes,
+    gap,
+  );
+  applyArrangement(expandBlockPositions(positions, blocks, allNodes), scoped);
+}
+
+/**
+ * Tidy up: lines nearly-aligned roles up into shared rows / columns on the 16px grid, moving each
+ * only a little. Swimlanes and locked items stay put; with 2+ roles selected, only those move.
+ */
+export function runTidyUp(): void {
+  const { nodes, scoped } = arrangeScope();
+  const allNodes = useGraphStore.getState().nodes;
+  const sizeOf = renderedSizeOf();
+  const blocks = groupLayoutBlocks(
+    nodes.filter((node) => node.shape !== 'lane' && !node.locked),
+    allNodes,
+    sizeOf,
+  );
+  // Frames tidy as one block with their contents; nothing is nudged out of its swimlane.
+  const tidied = keepInLanes(
+    computeTidyPositions(blocks.units, blockSizes(blocks)),
+    allNodes,
+    sizeOf,
+  );
+  const positions = expandBlockPositions(tidied, blocks, allNodes);
+  const moved = Object.keys(positions).length;
+  if (moved === 0) {
+    toast.info('Already tidy — everything sits on the grid.');
+    return;
+  }
   document.body.classList.add('flowforge-layout-animating');
-  moveNodes(positions);
+  useGraphStore.getState().moveNodes(positions);
   window.setTimeout(() => {
     document.body.classList.remove('flowforge-layout-animating');
-    getViewCommands().fitView();
   }, LAYOUT_ANIMATION_MS);
+  toast(`Tidied ${moved} item${moved === 1 ? '' : 's'}${scoped ? ' in the selection' : ''}`, {
+    action: { label: 'Undo', onClick: () => useGraphStore.getState().undo() },
+  });
 }
 
 export function alignSelection(mode: AlignMode): void {
@@ -326,6 +578,34 @@ export function distributeSelection(axis: DistributeAxis): void {
   }
   const positions = computeDistributedPositions(selected, axis, getViewCommands().getNodeSizes());
   moveNodes(positions);
+}
+
+const SAME_SIZE_LABEL: Record<SameSizeMode, string> = {
+  width: 'width',
+  height: 'height',
+  both: 'size',
+};
+
+/**
+ * Gives every selected item (swimlanes and locked items excepted) the largest rendered width
+ * and/or height in the selection, as one undo step.
+ */
+export function makeSameSize(mode: SameSizeMode): void {
+  const { nodes, selection, bulkUpdateNodes } = useGraphStore.getState();
+  const selectedIds = new Set(selection.nodeIds);
+  const targets = sizeableNodes(nodes.filter((node) => selectedIds.has(node.id)));
+  if (targets.length < 2) {
+    toast.info('Select at least two unlocked items to match their size.');
+    return;
+  }
+  const patch = sameSizePatch(targets, mode, renderedSizeOf());
+  bulkUpdateNodes(
+    targets.map((node) => node.id),
+    patch,
+  );
+  toast(`Matched ${SAME_SIZE_LABEL[mode]} of ${targets.length} items`, {
+    action: { label: 'Undo', onClick: () => useGraphStore.getState().undo() },
+  });
 }
 
 /** Selects a node and moves the camera to it (used by search and connection lists). */
@@ -482,7 +762,16 @@ export async function deleteCurrentBoard(): Promise<void> {
   }
 }
 
-export async function saveStories(stories: Story[]): Promise<boolean> {
+interface SaveStoriesOptions {
+  successMessage?: string;
+  /** Shown as an Undo button on the success toast. */
+  undo?: () => void;
+}
+
+export async function saveStories(
+  stories: Story[],
+  { successMessage = 'Stories saved', undo }: SaveStoriesOptions = {},
+): Promise<boolean> {
   const { boardId, setStories } = useGraphStore.getState();
   if (!boardId) {
     return false;
@@ -490,12 +779,74 @@ export async function saveStories(stories: Story[]): Promise<boolean> {
   try {
     const board = await api.updateBoard(boardId, { stories });
     setStories(board.stories);
-    toast.success('Stories saved');
+    toast.success(successMessage, undo ? { action: { label: 'Undo', onClick: undo } } : undefined);
     return true;
   } catch (error) {
     toast.error('Could not save the stories', { description: errorMessage(error) });
     return false;
   }
+}
+
+/** Deletes one saved story right away; the toast offers Undo, which restores the previous list. */
+export async function deleteStory(storyId: string): Promise<void> {
+  const previous = useGraphStore.getState().stories;
+  const story = previous.find((candidate) => candidate.id === storyId);
+  if (!story) {
+    return;
+  }
+  await saveStories(
+    previous.filter((candidate) => candidate.id !== storyId),
+    {
+      successMessage: `Deleted story “${story.name}”`,
+      undo: () => void saveStories(previous, { successMessage: 'Story restored' }),
+    },
+  );
+}
+
+/** Story names are short text on the server (max 200 characters). */
+const STORY_NAME_MAX = 200;
+
+/** Copies a story (fresh ids) right after the original, named “… (copy)”; the toast offers Undo. */
+export async function duplicateStory(storyId: string): Promise<void> {
+  const previous = useGraphStore.getState().stories;
+  const index = previous.findIndex((candidate) => candidate.id === storyId);
+  if (index < 0) {
+    return;
+  }
+  const original = previous[index];
+  const taken = new Set(previous.map((story) => story.name));
+  const base = original.name.slice(0, STORY_NAME_MAX - 12);
+  let name = `${base} (copy)`;
+  for (let suffix = 2; taken.has(name); suffix += 1) {
+    name = `${base} (copy ${suffix})`;
+  }
+  const copy: Story = {
+    ...original,
+    id: createId(),
+    name,
+    steps: original.steps.map((step) => ({ ...step, id: createId() })),
+  };
+  const next = [...previous.slice(0, index + 1), copy, ...previous.slice(index + 1)];
+  await saveStories(next, {
+    successMessage: `Duplicated as “${name}”`,
+    undo: () => void saveStories(previous, { successMessage: 'Duplicate removed' }),
+  });
+}
+
+export async function renameStory(storyId: string, name: string): Promise<void> {
+  const previous = useGraphStore.getState().stories;
+  const story = previous.find((candidate) => candidate.id === storyId);
+  const trimmed = name.trim().slice(0, STORY_NAME_MAX);
+  if (!story || !trimmed || trimmed === story.name) {
+    return;
+  }
+  await saveStories(
+    previous.map((candidate) => (candidate.id === storyId ? { ...candidate, name: trimmed } : candidate)),
+    {
+      successMessage: `Renamed to “${trimmed}”`,
+      undo: () => void saveStories(previous, { successMessage: 'Name restored' }),
+    },
+  );
 }
 
 /* ---------- Import / export / share ---------- */
@@ -583,6 +934,7 @@ export async function importMermaidText(text: string, sheetName: string): Promis
 
 export async function exportBoardHtml(): Promise<void> {
   const state = useGraphStore.getState();
+  const { buildStandaloneHtmlReport } = await import('./exportReport');
   const diagramDataUrl = (await getViewCommands().capturePngDataUrl?.()) ?? null;
   const html = buildStandaloneHtmlReport(
     {
@@ -601,6 +953,7 @@ export async function exportBoardHtml(): Promise<void> {
 
 export async function exportBoardPdf(): Promise<void> {
   const state = useGraphStore.getState();
+  const { buildStandaloneHtmlReport } = await import('./exportReport');
   const diagramDataUrl = (await getViewCommands().capturePngDataUrl?.()) ?? null;
   const html = buildStandaloneHtmlReport(
     {
@@ -632,9 +985,16 @@ export function exportBoardMarkdown(): void {
   toast.success('Exported Markdown report');
 }
 
-export function exportBoardCsv(): void {
+export async function exportBoardCsv(): Promise<void> {
   const state = useGraphStore.getState();
-  const csv = buildBoardCsv(state.nodes, state.edges);
+  let csv: string;
+  try {
+    const { buildBoardCsv } = await import('./exportReport');
+    csv = buildBoardCsv(state.nodes, state.edges);
+  } catch (error) {
+    toast.error('CSV export failed', { description: errorMessage(error) });
+    return;
+  }
   downloadText(csv, `${slugify(state.boardName)}-roles-io.csv`, 'text/csv;charset=utf-8');
   toast.success('Exported CSV spreadsheet');
 }
@@ -882,49 +1242,89 @@ export async function recordWalkthroughVideo(): Promise<void> {
   }
 }
 
-export async function copyShareLink(): Promise<void> {
+/** Everything a sheet holds, in the shape used to create a sheet (share links, templates). */
+export async function buildCurrentSheetInput(): Promise<CreateBoardInput | null> {
   const state = useGraphStore.getState();
   if (!state.boardId) {
-    return;
+    return null;
+  }
+  const summary = (await api.listBoards()).find((board) => board.id === state.boardId);
+  return {
+    name: state.boardName,
+    description: state.boardDescription,
+    tabColor: summary?.tabColor ?? null,
+    folder: summary?.folder ?? null,
+    stories: state.stories,
+    comments: state.comments,
+    freehandStrokes: state.freehandStrokes,
+    customNodeTypes: state.customNodeTypes,
+    customEdgeTypes: state.customEdgeTypes,
+    healthRules: state.healthRules,
+    nodes: state.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+    edges: state.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+  };
+}
+
+/**
+ * Copies a share link for the current sheet. With a grant, the link carries the permission and
+ * expiry (inside the payload in the static app, in the query string in server mode); without
+ * one it is the same link as before permissions existed. Returns the URL, or null on failure.
+ */
+export async function copyShareLink(grant?: ShareGrant): Promise<string | null> {
+  const state = useGraphStore.getState();
+  if (!state.boardId) {
+    return null;
   }
   let url: string;
-  if (isLocalStorageMode()) {
-    const summary = (await api.listBoards()).find((board) => board.id === state.boardId);
-    url = await buildCompressedShareUrl({
-      name: state.boardName,
-      description: state.boardDescription,
-      tabColor: summary?.tabColor ?? null,
-      folder: summary?.folder ?? null,
-      stories: state.stories,
-      comments: state.comments,
-      freehandStrokes: state.freehandStrokes,
-      customNodeTypes: state.customNodeTypes,
-      customEdgeTypes: state.customEdgeTypes,
-      healthRules: state.healthRules,
-      nodes: state.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
-      edges: state.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
-    });
-  } else {
-    url = `${window.location.origin}${buildBoardUrl(state.boardId, true)}`;
+  try {
+    if (isLocalStorageMode()) {
+      const sheet = await buildCurrentSheetInput();
+      if (!sheet) return null;
+      url = await buildCompressedShareUrl(sheet, grant);
+    } else if (grant) {
+      url = `${window.location.origin}/board/${encodeURIComponent(state.boardId)}?${buildShareQuery(grant)}`;
+    } else {
+      url = `${window.location.origin}${buildBoardUrl(state.boardId, true)}`;
+    }
+  } catch (error) {
+    toast.error('Could not create the share link', { description: errorMessage(error) });
+    return null;
   }
   try {
     await navigator.clipboard.writeText(url);
+    let message = 'View-only link copied';
+    if (isLocalStorageMode()) {
+      message = 'Shareable link copied (contains the full diagram)';
+    } else if (grant) {
+      message = 'Share link copied';
+    }
     toast.success(
-      isLocalStorageMode()
-        ? 'Shareable link copied (contains the full diagram)'
-        : 'View-only link copied',
+      message,
       { description: url.slice(0, 90) + (url.length > 90 ? '…' : '') },
     );
   } catch {
     toast.info('Copy this share link', { description: url.slice(0, 120), duration: 10000 });
   }
+  return url;
 }
 
 /* ---------- AI agent instructions (Platform Guide) ---------- */
 
-export function downloadAgentInstructions(extension: 'md' | 'txt'): void {
+/** The instructions are large and only used from the Guide, so they load on demand. */
+export function loadAgentInstructions(): Promise<typeof import('./agentInstructions')> {
+  return import('./agentInstructions');
+}
+
+export async function downloadAgentInstructions(extension: 'md' | 'txt'): Promise<void> {
   const mimeType = extension === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
-  downloadText(buildAgentInstructionsMarkdown(), `${AGENT_INSTRUCTIONS_FILE_BASENAME}.${extension}`, mimeType);
+  try {
+    const { AGENT_INSTRUCTIONS_FILE_BASENAME, buildAgentInstructionsMarkdown } =
+      await loadAgentInstructions();
+    downloadText(buildAgentInstructionsMarkdown(), `${AGENT_INSTRUCTIONS_FILE_BASENAME}.${extension}`, mimeType);
+  } catch (error) {
+    toast.error('Could not prepare the AI agent instructions', { description: errorMessage(error) });
+    return;
+  }
   toast.success('Downloaded AI agent instructions', {
     description: 'Give it to your AI agent, then import the file it returns.',
   });
@@ -932,6 +1332,7 @@ export function downloadAgentInstructions(extension: 'md' | 'txt'): void {
 
 export async function copyAgentInstructions(): Promise<void> {
   try {
+    const { buildAgentInstructionsMarkdown } = await loadAgentInstructions();
     await navigator.clipboard.writeText(buildAgentInstructionsMarkdown());
     toast.success('AI agent instructions copied — paste them into your AI agent');
   } catch (error) {
@@ -941,12 +1342,18 @@ export async function copyAgentInstructions(): Promise<void> {
   }
 }
 
-export function downloadAgentExampleWorkbook(): void {
-  downloadText(
-    JSON.stringify(buildAgentExampleWorkbook(), null, 2),
-    AGENT_EXAMPLE_FILE_NAME,
-    'application/json',
-  );
+export async function downloadAgentExampleWorkbook(): Promise<void> {
+  try {
+    const { AGENT_EXAMPLE_FILE_NAME, buildAgentExampleWorkbook } = await loadAgentInstructions();
+    downloadText(
+      JSON.stringify(buildAgentExampleWorkbook(), null, 2),
+      AGENT_EXAMPLE_FILE_NAME,
+      'application/json',
+    );
+  } catch (error) {
+    toast.error('Could not prepare the example workbook', { description: errorMessage(error) });
+    return;
+  }
   toast.success('Downloaded example workbook', {
     description: 'Import it via Export → Import to see every supported feature.',
   });

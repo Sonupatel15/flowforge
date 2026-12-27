@@ -1,6 +1,17 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import { BookmarkPlus, Box, ChevronLeft, ChevronRight, Square, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  BookmarkPlus,
+  Box,
+  ChevronLeft,
+  ChevronRight,
+  NotebookText,
+  Pause,
+  Play,
+  Radio,
+  Square,
+  X,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
@@ -14,12 +25,15 @@ import {
 } from '@/lib/actions';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
 import { nodeIdsForStep } from '@/lib/highlight';
+import { stepDurationMs } from '@/lib/storySlides';
 import { cn } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
+import { usePresenceStore } from '@/store/presenceStore';
 import { useUiStore } from '@/store/uiStore';
 
 const CAMERA_SETTLE_DELAY_MS = 120;
+const AUTOPLAY_TICK_MS = 200;
 
 function isFormField(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -35,10 +49,33 @@ export function PresentationOverlay(): React.JSX.Element | null {
   const edges = useGraphStore((state) => state.edges);
   const nodes = useGraphStore((state) => state.nodes);
   const stories = useGraphStore((state) => state.stories);
+  const leading = usePresenceStore((state) => state.leading);
+  const canLead = usePresenceStore((state) => state.reach !== 'none');
+
+  const prefersReducedMotion = useReducedMotion();
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
+  /* Auto-play time spent on a step; keyed by step id so moving to another step starts at zero. */
+  const [elapsed, setElapsed] = useState<{ stepId: string; ms: number }>({ stepId: '', ms: 0 });
 
   const step = presentation?.step ?? null;
   const stepIndex = presentation?.stepIndex ?? 0;
   const stepCount = presentation?.steps.length ?? 0;
+  const stepId = step?.id ?? '';
+  const durationMs = step ? stepDurationMs(step) : 0;
+  const elapsedMs = elapsed.stepId === stepId ? elapsed.ms : 0;
+
+  function togglePlaying(): void {
+    if (isPlaying) {
+      setIsPlaying(false);
+      return;
+    }
+    // Playing from the last step restarts the story.
+    if (stepIndex >= stepCount - 1 && stepCount > 1) {
+      goTo(0);
+    }
+    setIsPlaying(true);
+  }
 
   function goTo(index: number): void {
     if (index < 0 || index >= stepCount) {
@@ -53,6 +90,39 @@ export function PresentationOverlay(): React.JSX.Element | null {
       stopPresentation();
     }
   }, [isPresentationRequested, presentation]);
+
+  /* Auto-play stops when the presentation ends. */
+  useEffect(() => {
+    if (!isPresentationRequested) {
+      setIsPlaying(false);
+    }
+  }, [isPresentationRequested]);
+
+  /* Auto-play clock: ticks while playing; pausing keeps the time already spent on the step. */
+  useEffect(() => {
+    if (!isPlaying || !stepId) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsed((current) => ({
+        stepId,
+        ms: (current.stepId === stepId ? current.ms : 0) + AUTOPLAY_TICK_MS,
+      }));
+    }, AUTOPLAY_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, [isPlaying, stepId]);
+
+  /* Auto-play advances after the step's duration and stops on the last step. */
+  useEffect(() => {
+    if (!isPlaying || !stepId || elapsedMs < durationMs) {
+      return;
+    }
+    if (stepIndex >= stepCount - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    useUiStore.getState().setPresentationStep(stepIndex + 1);
+  }, [isPlaying, stepId, elapsedMs, durationMs, stepIndex, stepCount]);
 
   /* Keep the stored step in range when steps disappear (story edited or targets deleted). */
   useEffect(() => {
@@ -108,6 +178,16 @@ export function PresentationOverlay(): React.JSX.Element | null {
           event.preventDefault();
           goTo(stepCount - 1);
           break;
+        case 'p':
+        case 'P':
+          event.preventDefault();
+          togglePlaying();
+          break;
+        case 'n':
+        case 'N':
+          event.preventDefault();
+          setShowNotes((current) => !current);
+          break;
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -140,6 +220,9 @@ export function PresentationOverlay(): React.JSX.Element | null {
   }
 
   const isLast = stepIndex >= stepCount - 1;
+  const autoPlayPercent = durationMs > 0 ? Math.min(100, (elapsedMs / durationMs) * 100) : 0;
+  const secondsLeft = Math.max(0, Math.ceil((durationMs - elapsedMs) / 1000));
+  const nextStep = presentation.steps[stepIndex + 1] ?? null;
 
   return (
     <>
@@ -221,6 +304,22 @@ export function PresentationOverlay(): React.JSX.Element | null {
               <BookmarkPlus /> Save as story
             </Button>
           )}
+          {canLead && (
+            <Button
+              variant={leading ? 'default' : 'outline'}
+              size="sm"
+              className={cn('rounded-full', !leading && 'bg-card/90')}
+              aria-pressed={leading}
+              title={
+                leading
+                  ? 'Others on this sheet are following your view and steps'
+                  : 'Make everyone on this sheet follow your view and steps'
+              }
+              onClick={() => usePresenceStore.getState().setLeading(!leading)}
+            >
+              <Radio /> {leading ? 'Stop follow mode' : 'Start follow mode'}
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -231,6 +330,37 @@ export function PresentationOverlay(): React.JSX.Element | null {
           </Button>
         </div>
       </div>
+
+      {showNotes && (
+        <aside
+          className="pointer-events-auto absolute right-4 top-16 z-20 flex max-h-[45vh] w-80 max-w-[calc(100%-2rem)] flex-col gap-2 rounded-xl border bg-card/95 p-4 shadow-xl backdrop-blur"
+          aria-label="Speaker notes"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Speaker notes · step {stepIndex + 1}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Hide speaker notes"
+              onClick={() => setShowNotes(false)}
+            >
+              <X />
+            </Button>
+          </div>
+          <p className="min-h-0 overflow-y-auto whitespace-pre-line break-words text-sm">
+            {step?.notes || (
+              <span className="text-muted-foreground">No speaker notes for this step.</span>
+            )}
+          </p>
+          {nextStep && (
+            <p className="truncate border-t pt-2 text-xs text-muted-foreground">
+              Next: {nextStep.title || `Step ${stepIndex + 2}`}
+            </p>
+          )}
+        </aside>
+      )}
 
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-6">
         <AnimatePresence mode="wait">
@@ -262,6 +392,22 @@ export function PresentationOverlay(): React.JSX.Element | null {
                     {step.caption}
                   </p>
                 )}
+                {isPlaying && (
+                  <div className="mt-4 flex items-center gap-2" aria-hidden>
+                    <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          'h-full bg-primary',
+                          !prefersReducedMotion && 'transition-[width] duration-200 ease-linear',
+                        )}
+                        style={{ width: `${autoPlayPercent}%` }}
+                      />
+                    </div>
+                    <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">
+                      {secondsLeft}s
+                    </span>
+                  </div>
+                )}
                 <div className="mt-5 flex items-center justify-between gap-4">
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {presentation.steps.map((candidate, index) => (
@@ -281,6 +427,26 @@ export function PresentationOverlay(): React.JSX.Element | null {
                     ))}
                   </div>
                   <div className="flex shrink-0 gap-2">
+                    <Button
+                      variant={showNotes ? 'secondary' : 'ghost'}
+                      size="icon"
+                      aria-label={showNotes ? 'Hide speaker notes (N)' : 'Show speaker notes (N)'}
+                      aria-pressed={showNotes}
+                      title="Speaker notes (N)"
+                      onClick={() => setShowNotes((current) => !current)}
+                    >
+                      <NotebookText />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      aria-label={isPlaying ? 'Pause auto-play (P)' : 'Start auto-play (P)'}
+                      aria-pressed={isPlaying}
+                      title={isPlaying ? 'Pause auto-play (P)' : 'Auto-play (P)'}
+                      onClick={togglePlaying}
+                    >
+                      {isPlaying ? <Pause /> : <Play />}
+                    </Button>
                     <Button
                       variant="outline"
                       onClick={() => goTo(stepIndex - 1)}

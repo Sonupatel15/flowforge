@@ -1,11 +1,13 @@
 import { Bold, Eye, Heading3, List, ListOrdered, Pencil, Pilcrow, Quote } from 'lucide-react';
-import { useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { lazy, Suspense, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+
+// The markdown renderer (~350 kB with its parser) is only loaded when a preview is shown.
+const ReactMarkdown = lazy(() => import('react-markdown'));
 
 interface MarkdownEditorProps {
   id: string;
@@ -219,7 +221,9 @@ export function MarkdownEditor({
           }}
         >
           {value ? (
-            <ReactMarkdown>{value}</ReactMarkdown>
+            <Suspense fallback={<p className="whitespace-pre-wrap">{value}</p>}>
+              <ReactMarkdown>{value}</ReactMarkdown>
+            </Suspense>
           ) : (
             <p className="italic text-muted-foreground">No description yet.</p>
           )}

@@ -9,6 +9,8 @@ import {
   duplicateSelection,
   pasteSelection,
   runAutoLayout,
+  runPackLayout,
+  runTidyUp,
   selectNodeInDirection,
   startPresentation,
 } from '@/lib/actions';
@@ -93,6 +95,21 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
       if (event.altKey && key === 'o') {
         event.preventDefault();
         ui.setOutlineOpen(!ui.outlineOpen);
+        return;
+      }
+      // Alt+L packs to the screen shape, Alt+Shift+L into a square (code: macOS Alt changes `key`).
+      if (event.altKey && !isModifierPressed && event.code === 'KeyL') {
+        event.preventDefault();
+        if (!readOnly && ui.viewMode === '2d') {
+          runPackLayout(event.shiftKey ? 'square' : 'screen');
+        }
+        return;
+      }
+      if (event.altKey && !isModifierPressed && !event.shiftKey && event.code === 'KeyT') {
+        event.preventDefault();
+        if (!readOnly && ui.viewMode === '2d') {
+          runTidyUp();
+        }
         return;
       }
       // Alt + arrows: move the selection to the nearest node in that direction.

@@ -3,9 +3,11 @@ import { toast } from 'sonner';
 
 import { api, ApiError } from '@/lib/api';
 import { navigateHome, navigateToBoard } from '@/lib/router';
-import { parseSharedStateFromHash } from '@/lib/shareUrl';
+import { isGrantExpired, SHARE_PERMISSION_LABELS } from '@/lib/shareAccess';
+import { parseSharedLinkFromHash } from '@/lib/shareUrl';
 import { BoardSyncEngine } from '@/lib/syncEngine';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
 
 export type SessionStatus = 'loading' | 'ready' | 'no-boards' | 'error';
@@ -38,16 +40,29 @@ export function useBoardSession(boardId: string | null, readOnly: boolean): Boar
       // Zero-backend shared diagram link (#state=...)
       if (window.location.hash.startsWith('#state=')) {
         try {
-          const shared = await parseSharedStateFromHash(window.location.hash);
-          if (shared && !cancelled) {
+          const link = await parseSharedLinkFromHash(window.location.hash);
+          if (link && !cancelled) {
+            const shared = link.board;
             window.history.replaceState(null, '', '/');
-            const created = await api.createBoard({
-              ...shared,
-              name: `${shared.name} (Shared)`,
-            });
-            toast.success(`Opened shared diagram “${shared.name}”`);
-            navigateToBoard(created.id, { replace: true, readOnly });
-            return;
+            if (isGrantExpired(link.grant, Date.now())) {
+              usePlatformUiStore.getState().setExpiredShare({
+                sheetName: shared.name,
+                expiresAt: link.grant?.expiresAt ?? null,
+              });
+            } else {
+              const created = await api.createBoard({
+                ...shared,
+                name: `${shared.name} (Shared)`,
+              });
+              // Links without limits open as an ordinary editable copy, as they always have.
+              if (link.grant && (link.grant.permission !== 'edit' || link.grant.expiresAt)) {
+                usePlatformUiStore.getState().recordSheetGrant(created.id, link.grant);
+              }
+              const accessNote = link.grant ? ` (${SHARE_PERMISSION_LABELS[link.grant.permission].toLowerCase()})` : '';
+              toast.success(`Opened shared diagram “${shared.name}”${accessNote}`);
+              navigateToBoard(created.id, { replace: true, readOnly });
+              return;
+            }
           }
         } catch {
           toast.error('Could not decode shared diagram link.');
@@ -94,6 +109,10 @@ export function useBoardSession(boardId: string | null, readOnly: boolean): Boar
           lastRemoteToastRef.current = now;
           toast.info(actor ? `${actor} updated this board` : 'This board was updated');
         },
+        onOfflineEditsRestored: () =>
+          toast.info('Syncing edits you made while offline', {
+            description: 'They were kept in this browser and are being saved to the server now.',
+          }),
         onBoardDeleted: () => {
           toast.warning('This board was deleted by someone else.');
           navigateHome();
