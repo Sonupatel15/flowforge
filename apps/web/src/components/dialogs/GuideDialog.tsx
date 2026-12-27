@@ -32,6 +32,7 @@ import {
   Table2,
   Timer,
 } from 'lucide-react';
+import { useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -48,6 +49,7 @@ import {
   downloadAgentExampleWorkbook,
   downloadAgentInstructions,
   downloadImportJsonSchema,
+  loadAgentInstructions,
 } from '@/lib/actions';
 import { modKeyLabel } from '@/lib/utils';
 import { useUiStore } from '@/store/uiStore';
@@ -231,6 +233,14 @@ interface GuideDialogProps {
 export function GuideDialog({ readOnly = false }: GuideDialogProps): React.JSX.Element {
   const open = useUiStore((state) => state.guideOpen);
   const setOpen = useUiStore((state) => state.setGuideOpen);
+
+  useEffect(() => {
+    if (!open) return;
+    // Warm up the AI-agent instructions so Copy keeps the click's clipboard permission.
+    loadAgentInstructions().catch((error: unknown) => {
+      console.warn('Could not preload the AI agent instructions', error);
+    });
+  }, [open]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

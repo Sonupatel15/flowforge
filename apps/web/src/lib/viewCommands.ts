@@ -2,6 +2,12 @@ import type { Position } from '@flowforge/shared';
 
 import type { NodeSize } from './layout';
 
+export interface CameraViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
 export interface PngExportOptions {
   scale?: number;
   transparent?: boolean;
@@ -21,6 +27,9 @@ export interface ViewCommands {
   capturePngDataUrl?: () => Promise<string | null>;
   /** Rendered node sizes, used by auto-layout. */
   getNodeSizes: () => Map<string, NodeSize>;
+  /** Current 2D camera, so a temporary camera move (e.g. story export) can be undone. */
+  getViewport?: () => CameraViewport;
+  setViewport?: (viewport: CameraViewport) => void;
   /** `null` when the view cannot export SVG (3D). */
   exportSvg: ((options?: { transparent?: boolean }) => Promise<void>) | null;
 }

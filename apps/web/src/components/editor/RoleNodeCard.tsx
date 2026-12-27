@@ -21,8 +21,10 @@ import {
 } from 'react';
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
-import { fitSwimlanes } from '@/lib/actions';
+import { useHiddenVoteEmoji } from '@/hooks/useVoting';
+import { fitSwimlanes, toggleMyReaction } from '@/lib/actions';
 import { containerCostTotal, formatCost } from '@/lib/cost';
+import { describeReactors } from '@/lib/reactions';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -266,6 +268,9 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   const showCardIO = useUiStore((state) => state.showCardIO);
   const showCardValue = useUiStore((state) => state.showCardValue);
   const showComments = useUiStore((state) => state.showComments);
+  const myReactions = useUiStore((state) => state.myReactions[id]);
+  // While a vote runs its counts stay hidden; the canvas shows only your own votes.
+  const hiddenVoteEmoji = useHiddenVoteEmoji();
   // Frames and lanes show the summed monthly cost of the nodes inside them.
   const containerCost = useGraphStore((state) =>
     role.shape === 'frame' || role.shape === 'lane' ? containerCostTotal(role, state.nodes) : null,
@@ -397,7 +402,9 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     fontCls,
   );
 
-  const reactionEntries = Object.entries(role.reactions ?? {}).filter(([, count]) => count > 0);
+  const reactionEntries = Object.entries(role.reactions ?? {}).filter(
+    ([emoji, count]) => count > 0 && emoji !== hiddenVoteEmoji,
+  );
   const sysMeta = role.sysMeta;
   const hasSysMeta = Boolean(
     sysMeta &&
@@ -444,20 +451,33 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       )}
       {reactionEntries.length > 0 && (
         <div className="flex items-center gap-1">
-          {reactionEntries.map(([emoji, count]) => (
-            <button
-              key={emoji}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!readOnly) useGraphStore.getState().toggleReaction(id, emoji);
-              }}
-              className="inline-flex items-center gap-0.5 rounded-full border bg-background px-1.5 py-0.5 text-[10px] font-semibold shadow-sm hover:scale-110"
-            >
-              <span>{emoji}</span>
-              <span>{count}</span>
-            </button>
-          ))}
+          {reactionEntries.map(([emoji, count]) => {
+            const mine = myReactions?.includes(emoji) ?? false;
+            const who = `${emoji} by ${describeReactors(count, role.reactors?.[emoji])}`;
+            let title = who;
+            if (!readOnly) {
+              title = `${who}\n${mine ? `Click to remove your ${emoji}` : `Click to add ${emoji}`}`;
+            }
+            return (
+              <button
+                key={emoji}
+                type="button"
+                title={title}
+                aria-pressed={mine}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!readOnly) toggleMyReaction(id, emoji);
+                }}
+                className={cn(
+                  'inline-flex items-center gap-0.5 rounded-full border bg-background px-1.5 py-0.5 text-[10px] font-semibold shadow-sm hover:scale-110',
+                  mine && 'border-primary bg-primary/10 text-primary',
+                )}
+              >
+                <span>{emoji}</span>
+                <span>{count}</span>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -797,10 +817,10 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
               </button>
               <button
                 type="button"
-                title="Upvote sticky note"
+                title={myReactions?.includes('👍') ? 'Remove your upvote' : 'Upvote sticky note'}
                 onClick={(e) => {
                   e.stopPropagation();
-                  useGraphStore.getState().toggleReaction(id, '👍');
+                  toggleMyReaction(id, '👍');
                 }}
                 className="rounded px-1 py-0.5 hover:bg-black/10 dark:hover:bg-white/10"
               >

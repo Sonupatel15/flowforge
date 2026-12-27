@@ -1,5 +1,16 @@
 import type { Story, StoryStep } from '@flowforge/shared';
-import { ArrowDown, ArrowUp, ArrowUpToLine, Play, Plus, Sparkles, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpToLine,
+  Circle,
+  FileDown,
+  Play,
+  Plus,
+  Presentation,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -21,6 +32,14 @@ import {
   PREVIEW_CYCLE_META,
   type PreviewCyclePreset,
 } from '@/lib/flowAnalysis';
+import {
+  DEFAULT_STEP_DURATION_SEC,
+  MAX_STEP_DURATION_SEC,
+  MIN_STEP_DURATION_SEC,
+  parseDurationInput,
+  STEP_NOTES_MAX,
+} from '@/lib/storySlides';
+import { exportStory, startStoryRecording } from '@/lib/storyTools';
 import { cn, createId } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -51,6 +70,7 @@ export function StoryEditorDialog(): React.JSX.Element {
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
   const selection = useGraphStore((state) => state.selection);
+  const savedStories = useGraphStore((state) => state.stories);
 
   const [draft, setDraft] = useState<Story[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -104,10 +124,12 @@ export function StoryEditorDialog(): React.JSX.Element {
     setActiveId(story.id);
   }
 
-  function deleteActiveStory(): void {
-    const remaining = draft.filter((story) => story.id !== activeId);
+  function deleteStoryFromDraft(storyId: string): void {
+    const remaining = draft.filter((story) => story.id !== storyId);
     setDraft(remaining);
-    setActiveId(remaining[0]?.id ?? null);
+    if (storyId === activeId) {
+      setActiveId(remaining[0]?.id ?? null);
+    }
   }
 
   function addStep(target?: Pick<StoryStep, 'targetType' | 'targetId'>): void {
@@ -167,6 +189,9 @@ export function StoryEditorDialog(): React.JSX.Element {
   })();
 
   const hasInvalidStory = draft.some((story) => !story.name.trim());
+  const pendingDeleteCount = savedStories.filter(
+    (saved) => !draft.some((story) => story.id === saved.id),
+  ).length;
 
   async function handleSave(andPresent: boolean): Promise<void> {
     setIsSaving(true);
@@ -179,6 +204,22 @@ export function StoryEditorDialog(): React.JSX.Element {
     if (andPresent && activeId) {
       startPresentation(activeId);
     }
+  }
+
+  /** Saves the draft first so recording/export work on what the user sees, then runs the action. */
+  async function saveAndThen(action: (storyId: string) => void): Promise<void> {
+    if (!activeId || hasInvalidStory) {
+      return;
+    }
+    const storyId = activeId;
+    setIsSaving(true);
+    const saved = await saveStories(draft.map((story) => ({ ...story, name: story.name.trim() })));
+    setIsSaving(false);
+    if (!saved) {
+      return;
+    }
+    setOpen(false);
+    action(storyId);
   }
 
   return (
@@ -268,12 +309,12 @@ export function StoryEditorDialog(): React.JSX.Element {
           <div className="space-y-2 border-b pb-4 md:border-b-0 md:border-r md:pb-0 md:pr-4">
             <ul className="space-y-1" aria-label="Stories">
               {draft.map((story) => (
-                <li key={story.id}>
+                <li key={story.id} className="group flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => setActiveId(story.id)}
                     className={cn(
-                      'w-full truncate rounded-md px-3 py-2 text-left text-sm hover:bg-accent',
+                      'min-w-0 flex-1 truncate rounded-md px-3 py-2 text-left text-sm hover:bg-accent',
                       story.id === activeId && 'bg-primary/10 font-medium text-primary',
                     )}
                   >
@@ -282,6 +323,16 @@ export function StoryEditorDialog(): React.JSX.Element {
                       ({story.steps.length})
                     </span>
                   </button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground opacity-60 hover:text-destructive group-hover:opacity-100"
+                    aria-label={`Delete story ${story.name || 'Untitled story'}`}
+                    title="Delete story (applies when you Save)"
+                    onClick={() => deleteStoryFromDraft(story.id)}
+                  >
+                    <Trash2 />
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -305,8 +356,9 @@ export function StoryEditorDialog(): React.JSX.Element {
                 <Button
                   variant="ghost"
                   size="icon"
-                  onClick={deleteActiveStory}
+                  onClick={() => deleteStoryFromDraft(activeStory.id)}
                   aria-label="Delete story"
+                  title="Delete story (applies when you Save)"
                 >
                   <Trash2 className="text-destructive" />
                 </Button>
@@ -430,6 +482,37 @@ export function StoryEditorDialog(): React.JSX.Element {
                         rows={2}
                         onChange={(event) => updateStep(step.id, { caption: event.target.value })}
                       />
+                      <div className="grid gap-2 sm:grid-cols-[1fr_120px]">
+                        <Textarea
+                          aria-label={`Step ${index + 1} speaker notes`}
+                          placeholder="Speaker notes (only shown to the presenter)"
+                          value={step.notes ?? ''}
+                          maxLength={STEP_NOTES_MAX}
+                          rows={2}
+                          className="text-xs"
+                          onChange={(event) =>
+                            updateStep(step.id, { notes: event.target.value || undefined })
+                          }
+                        />
+                        <label className="space-y-1 text-[11px] font-medium text-muted-foreground">
+                          <span>Auto-play seconds</span>
+                          <Input
+                            type="number"
+                            inputMode="numeric"
+                            min={MIN_STEP_DURATION_SEC}
+                            max={MAX_STEP_DURATION_SEC}
+                            step={1}
+                            placeholder={String(DEFAULT_STEP_DURATION_SEC)}
+                            value={step.durationSec ?? ''}
+                            className="h-8 text-xs"
+                            onChange={(event) =>
+                              updateStep(step.id, {
+                                durationSec: parseDurationInput(event.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      </div>
                     </li>
                   );
                 })}
@@ -449,6 +532,35 @@ export function StoryEditorDialog(): React.JSX.Element {
                     <Plus /> Add current selection
                   </Button>
                 )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSaving || hasInvalidStory || nodes.length === 0}
+                  title="Save, close this dialog, then click cards and connections in order to add steps"
+                  onClick={() => void saveAndThen((storyId) => startStoryRecording({ storyId }))}
+                >
+                  <Circle className="fill-red-500 text-red-500" /> Record from clicks
+                </Button>
+                <span className="ml-auto flex flex-wrap gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                    title="Save, then open a print-ready page: a title slide plus one landscape page per step (Save as PDF)"
+                    onClick={() => void saveAndThen((storyId) => void exportStory(storyId, 'print'))}
+                  >
+                    <FileDown /> Export PDF
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                    title="Save, then download a self-contained HTML slideshow (arrow keys to navigate, N for notes)"
+                    onClick={() => void saveAndThen((storyId) => void exportStory(storyId, 'slides'))}
+                  >
+                    <Presentation /> Export slides
+                  </Button>
+                </span>
               </div>
             </div>
           ) : (
@@ -462,6 +574,12 @@ export function StoryEditorDialog(): React.JSX.Element {
           {hasInvalidStory && (
             <p className="mr-auto text-xs text-destructive" role="alert">
               Every story needs a name before saving.
+            </p>
+          )}
+          {!hasInvalidStory && pendingDeleteCount > 0 && (
+            <p className="mr-auto text-xs text-muted-foreground" role="status">
+              {pendingDeleteCount} stor{pendingDeleteCount === 1 ? 'y' : 'ies'} will be deleted when
+              you save.
             </p>
           )}
           <Button variant="ghost" onClick={() => setOpen(false)}>

@@ -1,9 +1,10 @@
-import { type ConnectionEdge, resolveEdgeColor, type RoleNode } from '@flowforge/shared';
+import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
 import { ArrowLeft, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 import { revealEdge, revealNode } from '@/lib/actions';
 import { edgeTypeLabel } from '@/lib/customTypes';
 import { useGraphStore } from '@/store/graphStore';
+import { useEdgeColorResolver } from '@/store/viewAidsStore';
 
 function anchorText(edge: ConnectionEdge): string {
   const parts = [
@@ -28,6 +29,7 @@ export function ConnectionList({
   otherEnd,
 }: ConnectionListProps): React.JSX.Element {
   const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
+  const resolveEdgeColor = useEdgeColorResolver();
   return (
     <section className="space-y-2" aria-label={title}>
       <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

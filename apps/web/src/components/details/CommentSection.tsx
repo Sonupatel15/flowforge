@@ -1,13 +1,17 @@
-import { CheckCircle2, Circle, MessageSquare, Send, Trash2 } from 'lucide-react';
+import { AtSign, CheckCircle2, Circle, MessageSquare, Send, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
+import { useAttentionComments, useKnownNames } from '@/hooks/useMentions';
+import { useSheetAccess } from '@/hooks/useSheetAccess';
 import { addBoardComment, deleteBoardComment, toggleResolveComment } from '@/lib/actions';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
+
+import { MentionText } from './MentionText';
+import { MentionTextarea } from './MentionTextarea';
 
 interface CommentSectionProps {
   targetType: 'board' | 'node' | 'edge';
@@ -28,22 +32,32 @@ export function CommentSection({
   const userName = useUiStore((state) => state.userName);
   const setUserName = useUiStore((state) => state.setUserName);
   const allComments = useGraphStore((state) => state.comments);
+  // A "view" share link shows comments but does not allow adding or changing them.
+  const { canComment } = useSheetAccess();
 
   const [authorDraft, setAuthorDraft] = useState(userName);
   const [text, setText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [onlyForMe, setOnlyForMe] = useState(false);
+  const knownNames = useKnownNames();
+  const attentionIds = new Set(useAttentionComments().map((comment) => comment.id));
 
   if (!showComments) {
     return null;
   }
 
-  const comments = allComments.filter(
+  const threadComments = allComments.filter(
     (comment) => comment.targetType === targetType && comment.targetId === targetId,
   );
-  const openCount = comments.filter((c) => !c.resolved).length;
+  const openCount = threadComments.filter((c) => !c.resolved).length;
+  const attentionCount = threadComments.filter((c) => attentionIds.has(c.id)).length;
+  const showOnlyForMe = onlyForMe && attentionCount > 0;
+  const comments = showOnlyForMe
+    ? threadComments.filter((comment) => attentionIds.has(comment.id))
+    : threadComments;
 
-  async function handleSubmit(event: FormEvent): Promise<void> {
-    event.preventDefault();
+  async function handleSubmit(event?: FormEvent): Promise<void> {
+    event?.preventDefault();
     const trimmed = text.trim();
     if (!trimmed || submitting) {
       return;
@@ -76,6 +90,22 @@ export function CommentSection({
             </span>
           )}
         </h3>
+        {attentionCount > 0 && (
+          <button
+            type="button"
+            aria-pressed={showOnlyForMe}
+            title="Show only open comments that mention you or are on something you created"
+            onClick={() => setOnlyForMe((value) => !value)}
+            className={cn(
+              'flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+              showOnlyForMe
+                ? 'border-amber-500 bg-amber-100 text-amber-900 dark:bg-amber-400/20 dark:text-amber-100'
+                : 'text-muted-foreground hover:bg-accent',
+            )}
+          >
+            <AtSign className="size-3" /> Needs my attention ({attentionCount})
+          </button>
+        )}
       </div>
 
       {comments.length === 0 ? (
@@ -90,6 +120,7 @@ export function CommentSection({
               className={cn(
                 'space-y-1 rounded-lg border bg-card p-2.5 text-xs',
                 comment.resolved && 'opacity-60',
+                attentionIds.has(comment.id) && 'border-amber-400/70',
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -100,28 +131,32 @@ export function CommentSection({
                   <span className="text-[10px] text-muted-foreground">
                     {formatRelativeTime(comment.createdAt)}
                   </span>
-                  <button
-                    type="button"
-                    title={comment.resolved ? 'Reopen comment' : 'Mark resolved'}
-                    aria-label={comment.resolved ? 'Reopen comment' : 'Mark resolved'}
-                    onClick={() => void toggleResolveComment(comment.id, !comment.resolved)}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                  >
-                    {comment.resolved ? (
-                      <CheckCircle2 className="size-3.5 text-emerald-600" />
-                    ) : (
-                      <Circle className="size-3.5" />
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete comment"
-                    aria-label="Delete comment"
-                    onClick={() => void deleteBoardComment(comment.id)}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
+                  {canComment && (
+                    <>
+                      <button
+                        type="button"
+                        title={comment.resolved ? 'Reopen comment' : 'Mark resolved'}
+                        aria-label={comment.resolved ? 'Reopen comment' : 'Mark resolved'}
+                        onClick={() => void toggleResolveComment(comment.id, !comment.resolved)}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        {comment.resolved ? (
+                          <CheckCircle2 className="size-3.5 text-emerald-600" />
+                        ) : (
+                          <Circle className="size-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        title="Delete comment"
+                        aria-label="Delete comment"
+                        onClick={() => void deleteBoardComment(comment.id)}
+                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
               <p
@@ -130,49 +165,48 @@ export function CommentSection({
                   comment.resolved && 'line-through',
                 )}
               >
-                {comment.text}
+                <MentionText text={comment.text} knownNames={knownNames} currentUser={userName} />
               </p>
             </li>
           ))}
         </ul>
       )}
 
-      <form onSubmit={(event) => void handleSubmit(event)} className="space-y-2">
-        {!userName && (
-          <Input
-            value={authorDraft}
-            aria-label="Your name"
-            maxLength={80}
-            placeholder="Your name (optional, defaults to Reviewer)"
-            onChange={(event) => setAuthorDraft(event.target.value)}
-            className="h-8 text-xs"
+      {!canComment && (
+        <p className="text-xs text-muted-foreground">This share link allows viewing only.</p>
+      )}
+      {canComment && (
+        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-2">
+          {!userName && (
+            <Input
+              value={authorDraft}
+              aria-label="Your name"
+              maxLength={80}
+              placeholder="Your name (optional, defaults to Reviewer)"
+              onChange={(event) => setAuthorDraft(event.target.value)}
+              className="h-8 text-xs"
+            />
+          )}
+          <MentionTextarea
+            value={text}
+            ariaLabel="Comment"
+            maxLength={2000}
+            knownNames={knownNames}
+            placeholder="Add a comment… type @ to mention someone (Ctrl+Enter to post)"
+            onChange={setText}
+            onSubmitShortcut={() => void handleSubmit()}
           />
-        )}
-        <Textarea
-          value={text}
-          aria-label="Comment"
-          rows={2}
-          maxLength={2000}
-          placeholder="Add a review comment or question… (Ctrl+Enter to post)"
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              event.currentTarget.form?.requestSubmit();
-            }
-          }}
-          className="text-xs"
-        />
-        <Button
-          type="submit"
-          size="sm"
-          variant="secondary"
-          disabled={submitting || !text.trim()}
-          className="w-full gap-1.5 text-xs"
-        >
-          <Send className="size-3.5" /> Post comment
-        </Button>
-      </form>
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            disabled={submitting || !text.trim()}
+            className="w-full gap-1.5 text-xs"
+          >
+            <Send className="size-3.5" /> Post comment
+          </Button>
+        </form>
+      )}
     </section>
   );
 }

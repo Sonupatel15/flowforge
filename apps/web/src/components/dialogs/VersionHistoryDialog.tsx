@@ -1,5 +1,5 @@
 import type { BoardVersion } from '@flowforge/shared';
-import { History, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { GitCompare, History, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -12,10 +12,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { api } from '@/lib/api';
 import { createId, formatRelativeTime, nowIso } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
+import { type CompareTarget, useViewAidsStore } from '@/store/viewAidsStore';
 
 const MAX_VERSIONS = 30;
 
@@ -31,6 +33,14 @@ export function VersionHistoryDialog(): React.JSX.Element {
   const [label, setLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [compareBaseId, setCompareBaseId] = useState('');
+  const [compareTarget, setCompareTarget] = useState<CompareTarget>('current');
+  // Defaults: the newest checkpoint against the live sheet.
+  const baseId = versions.some((v) => v.id === compareBaseId) ? compareBaseId : (versions[0]?.id ?? '');
+  const targetId =
+    compareTarget === 'current' || versions.some((v) => v.id === compareTarget)
+      ? compareTarget
+      : 'current';
 
   async function saveCheckpoint(): Promise<void> {
     if (!boardId || saving) return;
@@ -69,6 +79,19 @@ export function VersionHistoryDialog(): React.JSX.Element {
     } finally {
       setDeletingId(null);
     }
+  }
+
+  function startCompare(base: string, target: CompareTarget): void {
+    if (!boardId || !base) return;
+    if (base === target) {
+      toast.error('Pick two different versions to compare');
+      return;
+    }
+    useViewAidsStore.getState().startCompare({ boardId, baseVersionId: base, target });
+    setOpen(false);
+    toast.success('Comparing versions on the canvas', {
+      description: 'Green added · red removed · amber moved · blue changed. Close the panel to exit.',
+    });
   }
 
   function handleRestore(version: BoardVersion): void {
@@ -116,6 +139,54 @@ export function VersionHistoryDialog(): React.JSX.Element {
           </Button>
         </div>
 
+        {versions.length > 0 && (
+          <fieldset className="space-y-1.5 rounded-lg border bg-muted/25 p-2.5">
+            <legend className="px-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Compare on canvas
+            </legend>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="min-w-0 flex-1">
+                <NativeSelect
+                  aria-label="Compare from version"
+                  value={baseId}
+                  onChange={(e) => setCompareBaseId(e.target.value)}
+                  className="h-8 text-xs"
+                >
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <span aria-hidden>→</span>
+              <div className="min-w-0 flex-1">
+                <NativeSelect
+                  aria-label="Compare to"
+                  value={targetId}
+                  onChange={(e) => setCompareTarget(e.target.value)}
+                  className="h-8 text-xs"
+                >
+                  <option value="current">Current sheet</option>
+                  {versions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </div>
+              <Button
+                size="sm"
+                className="h-8 shrink-0 gap-1.5"
+                onClick={() => startCompare(baseId, targetId)}
+                disabled={!boardId || !baseId}
+              >
+                <GitCompare className="size-3.5" /> Compare
+              </Button>
+            </div>
+          </fieldset>
+        )}
+
         <div className="max-h-72 space-y-2 overflow-y-auto pt-1">
           {versions.length === 0 ? (
             <p className="py-8 text-center text-xs text-muted-foreground">
@@ -135,6 +206,16 @@ export function VersionHistoryDialog(): React.JSX.Element {
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    className="size-7"
+                    onClick={() => startCompare(v.id, 'current')}
+                    aria-label={`Compare ${v.name} with the current sheet`}
+                    title="Compare with the current sheet"
+                  >
+                    <GitCompare className="size-3.5" />
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

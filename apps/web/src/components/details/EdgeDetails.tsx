@@ -3,9 +3,11 @@ import {
   type AnchorSide,
   type ConnectionEdge,
   EDGE_DIRECTIONS,
+  EDGE_ROUTINGS,
   EDGE_STYLES,
   EDGE_TYPE_META,
   EDGE_TYPES,
+  type EdgeRouting,
   type EdgeType,
   resolveEdgeColor,
 } from '@flowforge/shared';
@@ -18,8 +20,9 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { deleteSelection, revealNode } from '@/lib/actions';
+import { deleteSelection, revealNode, swapEdgeDirection } from '@/lib/actions';
 import { CUSTOM_TYPE_OPTION_PREFIX, edgePatchForType } from '@/lib/customTypes';
+import { EDGE_ROUTING_DESCRIPTIONS, EDGE_ROUTING_LABELS } from '@/lib/edgeRouting';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -147,20 +150,7 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
   const nextTargetInputs = target ? appendListItem(target.inputs, payload) : null;
 
   function swapDirection(): void {
-    const reverseExists = useGraphStore
-      .getState()
-      .edges.some((edge) => edge.source === connection.target && edge.target === connection.source);
-    if (reverseExists) {
-      toast.info('A connection already exists in the opposite direction.');
-      return;
-    }
-    // Anchors belong to their node, so they swap along with the ends.
-    update({
-      source: connection.target,
-      target: connection.source,
-      sourceAnchor: connection.targetAnchor ?? null,
-      targetAnchor: connection.sourceAnchor ?? null,
-    });
+    swapEdgeDirection(connection.id);
   }
 
   return (
@@ -384,6 +374,32 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
                 readOnly={readOnly}
                 onChange={(style) => update({ style })}
               />
+            </Field>
+            <Field
+              id="edge-routing"
+              label="Line shape"
+              hint="L-shape bends once (drag towards the other corner to flip it); Z-shape bends twice (drag the middle); Smart goes around other cards."
+            >
+              <NativeSelect
+                id="edge-routing"
+                value={connection.routing ?? ''}
+                disabled={readOnly}
+                className="h-8 text-xs"
+                onChange={(event) =>
+                  update({
+                    routing: (event.target.value || null) as EdgeRouting | null,
+                    controlPoint: null,
+                    waypoints: null,
+                  })
+                }
+              >
+                <option value="">Canvas default</option>
+                {EDGE_ROUTINGS.map((routing) => (
+                  <option key={routing} value={routing}>
+                    {EDGE_ROUTING_LABELS[routing]} — {EDGE_ROUTING_DESCRIPTIONS[routing]}
+                  </option>
+                ))}
+              </NativeSelect>
             </Field>
           </div>
           <div className="grid grid-cols-2 gap-2">

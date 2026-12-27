@@ -1,4 +1,4 @@
-import type { BoardEvent } from '@flowforge/shared';
+import type { BoardEvent, PresenceMessage } from '@flowforge/shared';
 import type { Response } from 'express';
 
 const HEARTBEAT_MS = 25_000;
@@ -39,6 +39,21 @@ export class EventHub {
       return;
     }
     const payload = `data: ${JSON.stringify(event)}\n\n`;
+    for (const client of boardClients) {
+      client.write(payload);
+    }
+  }
+
+  /**
+   * Relays live presence (cursors, viewports) to everyone on the board. It is sent as a named
+   * `presence` SSE event so listeners of plain board-change messages never see it; nothing is stored.
+   */
+  publishPresence(message: PresenceMessage): void {
+    const boardClients = this.clients.get(message.boardId);
+    if (!boardClients) {
+      return;
+    }
+    const payload = `event: presence\ndata: ${JSON.stringify(message)}\n\n`;
     for (const client of boardClients) {
       client.write(payload);
     }

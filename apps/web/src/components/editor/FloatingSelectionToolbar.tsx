@@ -11,6 +11,7 @@ import {
   Camera,
   Copy,
   Group,
+  ListX,
   Lock,
   PanelRightOpen,
   Trash2,
@@ -20,11 +21,16 @@ import {
 
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { colorName, handleToolbarKeyDown } from '@/lib/a11y';
 import {
+  clearNodeReactions,
   copyCanvasPngToClipboard,
   deleteSelection,
   duplicateSelection,
+  toggleMyReaction,
 } from '@/lib/actions';
+import { describeReactors } from '@/lib/reactions';
+import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
@@ -48,6 +54,7 @@ export function FloatingSelectionToolbar({
 }: FloatingSelectionToolbarProps): React.JSX.Element | null {
   const selection = useGraphStore((state) => state.selection);
   const nodes = useGraphStore((state) => state.nodes);
+  const myReactions = useUiStore((state) => state.myReactions);
 
   if (readOnly || selection.nodeIds.length === 0) {
     return null;
@@ -64,15 +71,21 @@ export function FloatingSelectionToolbar({
     <div
       className="pointer-events-auto absolute left-1/2 top-3 z-30 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded-full border bg-background/95 px-2.5 py-1 shadow-lg backdrop-blur"
       role="toolbar"
-      aria-label="Selection quick style"
+      aria-label={
+        selectedNodes.length === 1
+          ? 'Selection quick style'
+          : `Quick style for ${selectedNodes.length} selected items`
+      }
+      onKeyDown={handleToolbarKeyDown}
     >
       {/* Color swatches */}
-      <div className="flex items-center gap-1 pr-1">
+      <div className="flex items-center gap-1 pr-1" role="group" aria-label="Colour">
         {QUICK_COLORS.map((hex) => (
           <button
             key={hex}
             type="button"
-            aria-label={`Color ${hex}`}
+            aria-label={`Colour ${colorName(hex)}`}
+            aria-pressed={selectedNodes.every((n) => n.color === hex)}
             onClick={() => useGraphStore.getState().bulkUpdateNodes(selection.nodeIds, { color: hex })}
             className="size-4 rounded-full border border-black/15 transition-transform hover:scale-125"
             style={{ backgroundColor: hex }}
@@ -80,7 +93,7 @@ export function FloatingSelectionToolbar({
         ))}
       </div>
 
-      <div className="h-4 w-px bg-border" />
+      <div className="h-4 w-px bg-border" aria-hidden />
 
       {/* Quick shape switcher */}
       <select
@@ -139,7 +152,7 @@ export function FloatingSelectionToolbar({
         ))}
       </select>
 
-      <div className="h-4 w-px bg-border" />
+      <div className="h-4 w-px bg-border" aria-hidden />
 
       <Tooltip content="Open Details & Writing Sidebar" description="Edit text, typography, logo, inputs/outputs, and capacity badges.">
         <Button
@@ -153,25 +166,56 @@ export function FloatingSelectionToolbar({
         </Button>
       </Tooltip>
 
-      <div className="h-4 w-px bg-border" />
+      <div className="h-4 w-px bg-border" aria-hidden />
 
       {/* Miro-style quick emoji vote */}
       {selectedNodes.length === 1 && (
         <>
-          <div className="flex items-center gap-0.5">
-            {QUICK_EMOJIS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                title={`Vote ${emoji}`}
-                onClick={() => useGraphStore.getState().toggleReaction(first.id, emoji)}
-                className="rounded px-1 py-0.5 text-xs transition-transform hover:scale-125 hover:bg-muted"
-              >
-                {emoji}
-              </button>
-            ))}
+          <div className="flex items-center gap-0.5" role="group" aria-label="Reactions">
+            {QUICK_EMOJIS.map((emoji) => {
+              const mine =
+                (myReactions[first.id] ?? []).includes(emoji) &&
+                (first.reactions?.[emoji] ?? 0) > 0;
+              return (
+                <button
+                  key={emoji}
+                  type="button"
+                  title={
+                    (first.reactions?.[emoji] ?? 0) > 0
+                      ? `${emoji} by ${describeReactors(first.reactions?.[emoji] ?? 0, first.reactors?.[emoji])}\n${mine ? 'Click to remove yours' : 'Click to add yours'}`
+                      : `Vote ${emoji}`
+                  }
+                  aria-pressed={mine}
+                  aria-label={
+                    (first.reactions?.[emoji] ?? 0) > 0
+                      ? `${emoji} by ${describeReactors(first.reactions?.[emoji] ?? 0, first.reactors?.[emoji])}`
+                      : `React ${emoji}`
+                  }
+                  onClick={() => toggleMyReaction(first.id, emoji)}
+                  className={cn(
+                    'rounded px-1 py-0.5 text-xs transition-transform hover:scale-125 hover:bg-muted',
+                    mine && 'bg-primary/15 ring-1 ring-primary/40',
+                  )}
+                >
+                  {emoji}
+                </button>
+              );
+            })}
+            {Object.keys(first.reactions ?? {}).length > 0 && (
+              <Tooltip content="Clear all reactions on this item">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-6"
+                  onClick={() => clearNodeReactions(first.id)}
+                  aria-label="Clear all reactions"
+                >
+                  <ListX className="size-3.5" />
+                </Button>
+              </Tooltip>
+            )}
           </div>
-          <div className="h-4 w-px bg-border" />
+          <div className="h-4 w-px bg-border" aria-hidden />
         </>
       )}
 
@@ -245,7 +289,7 @@ export function FloatingSelectionToolbar({
           size="icon-sm"
           className="size-7 text-destructive hover:text-destructive"
           onClick={deleteSelection}
-          aria-label="Delete"
+          aria-label={selectedNodes.length === 1 ? 'Delete' : `Delete ${selectedNodes.length} selected items`}
         >
           <Trash2 className="size-3.5" />
         </Button>

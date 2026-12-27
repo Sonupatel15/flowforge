@@ -8,6 +8,7 @@ import type {
   CreateCommentInput,
   CreateEdgeInput,
   CreateNodeInput,
+  PresenceMessage,
   RoleNode,
   UpdateBoardInput,
   UpdateCommentInput,
@@ -211,4 +212,8 @@ export const api = {
   },
 
   boardEventsUrl: (boardId: string): string => `/api/boards/${boardId}/events`,
+
+  /** Server mode only: relays a live cursor/viewport update to everyone on the board. */
+  sendPresence: (message: PresenceMessage): Promise<void> =>
+    request('POST', `/boards/${message.boardId}/presence`, message),
 };

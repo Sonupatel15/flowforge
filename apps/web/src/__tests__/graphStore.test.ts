@@ -30,6 +30,34 @@ describe('graph store', () => {
     store.getState().loadBoard(emptyBoard());
   });
 
+  it('records who reacted and takes back the right name', () => {
+    const node = store.getState().addNode({ position: { x: 0, y: 0 }, title: 'Idea' });
+    const id = node?.id ?? '';
+    store.getState().toggleReaction(id, '👍', 'Asha');
+    store.getState().toggleReaction(id, '👍', 'Ben');
+    store.getState().removeReaction(id, '👍', 'Asha');
+    let current = store.getState().nodes[0];
+    expect(current.reactions).toEqual({ '👍': 1 });
+    expect(current.reactors).toEqual({ '👍': ['Ben'] });
+
+    store.getState().removeReaction(id, '👍', 'Ben');
+    current = store.getState().nodes[0];
+    expect(current.reactions).toEqual({});
+    expect(current.reactors).toEqual({});
+  });
+
+  it('updates several connections in one undo step', () => {
+    const a = store.getState().addNode({ position: { x: 0, y: 0 }, title: 'A' });
+    const b = store.getState().addNode({ position: { x: 300, y: 0 }, title: 'B' });
+    const c = store.getState().addNode({ position: { x: 600, y: 0 }, title: 'C' });
+    const ab = store.getState().addEdge({ source: a?.id ?? '', target: b?.id ?? '' });
+    const bc = store.getState().addEdge({ source: b?.id ?? '', target: c?.id ?? '' });
+    store.getState().bulkUpdateEdges([ab?.id ?? '', bc?.id ?? ''], { routing: 'z-shape' });
+    expect(store.getState().edges.map((edge) => edge.routing)).toEqual(['z-shape', 'z-shape']);
+    store.getState().undo();
+    expect(store.getState().edges.map((edge) => edge.routing)).toEqual([null, null]);
+  });
+
   it('adds a node and selects it', () => {
     const node = store.getState().addNode({ position: { x: 10, y: 20 }, title: 'Support' });
     expect(node).not.toBeNull();

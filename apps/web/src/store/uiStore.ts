@@ -1,8 +1,16 @@
-import type { CreateBoardInput, EdgeType, NodeCategory, Story } from '@flowforge/shared';
+import {
+  type CreateBoardInput,
+  EDGE_ROUTINGS,
+  type EdgeRouting,
+  type EdgeType,
+  type NodeCategory,
+  type Story,
+} from '@flowforge/shared';
 import { create } from 'zustand';
 
 import type { FocusState } from '@/lib/highlight';
 import { readStoredUserName, writeStoredUserName } from '@/lib/identity';
+import { LAYOUT_SPACINGS, type LayoutSpacing } from '@/lib/layout';
 
 export type ViewMode = '2d' | '3d';
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -29,7 +37,7 @@ export function isDrawingCanvasTool(tool: CanvasTool): boolean {
 }
 
 export type CanvasBackground = 'dots' | 'lines' | 'none';
-export type EdgeRouting = 'bezier' | 'smoothstep' | 'straight';
+export type { EdgeRouting };
 
 export interface PresentationState {
   storyId: string;
@@ -41,9 +49,12 @@ const THEME_KEY = 'flowforge:theme';
 const SNAP_KEY = 'flowforge:snapToGrid';
 const BG_KEY = 'flowforge:canvasBackground';
 const ROUTING_KEY = 'flowforge:edgeRouting';
+const MY_REACTIONS_KEY = 'flowforge:myReactions';
+const SPACING_KEY = 'flowforge:layoutSpacing';
 const CARD_IO_KEY = 'flowforge:showCardIO';
 const CARD_VALUE_KEY = 'flowforge:showCardValue';
 const EDGE_FLOW_KEY = 'flowforge:showEdgeFlow';
+const LINE_BRIDGES_KEY = 'flowforge:lineBridges';
 const COMMENTS_KEY = 'flowforge:showComments';
 const SKETCH_KEY = 'flowforge:sketchMode';
 const LIBRARY_KEY = 'flowforge:libraryOpen';
@@ -73,6 +84,27 @@ function readStoredBool(key: string, fallback: boolean): boolean {
     // Ignore unavailable storage.
   }
   return fallback;
+}
+
+/** Node id → emojis this browser added, so a second click can take the reaction back. */
+export type MyReactions = Record<string, string[]>;
+
+function readMyReactions(): MyReactions {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(MY_REACTIONS_KEY) ?? '{}');
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: MyReactions = {};
+    for (const [nodeId, emojis] of Object.entries(parsed)) {
+      if (Array.isArray(emojis)) {
+        result[nodeId] = emojis.filter((emoji): emoji is string => typeof emoji === 'string');
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
 }
 
 function writeStorage(key: string, value: string): void {
@@ -132,7 +164,12 @@ interface UiState {
   showCardIO: boolean;
   showCardValue: boolean;
   showEdgeFlow: boolean;
+  /** Draw a small hop where one connection crosses another. */
+  showLineBridges: boolean;
   showComments: boolean;
+  myReactions: MyReactions;
+  /** Gap size used by auto-layout and packing. */
+  layoutSpacing: LayoutSpacing;
 
   setViewMode: (mode: ViewMode) => void;
   toggleViewMode: () => void;
@@ -185,14 +222,18 @@ interface UiState {
   setShowCardIO: (show: boolean) => void;
   setShowCardValue: (show: boolean) => void;
   setShowEdgeFlow: (show: boolean) => void;
+  setShowLineBridges: (show: boolean) => void;
   setShowComments: (show: boolean) => void;
+  setMyReaction: (nodeId: string, emoji: string, mine: boolean) => void;
+  clearMyReactions: (nodeId: string) => void;
+  setLayoutSpacing: (spacing: LayoutSpacing) => void;
 }
 
 function toggleInList<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
-export const useUiStore = create<UiState>()((set) => ({
+export const useUiStore = create<UiState>()((set, get) => ({
   viewMode: '2d',
   theme: readStoredString(THEME_KEY, ['light', 'dark', 'system'] as const, 'system'),
   detailsOpen: false,
@@ -233,11 +274,14 @@ export const useUiStore = create<UiState>()((set) => ({
   connectSourceId: null,
   snapToGrid: readStoredBool(SNAP_KEY, false),
   canvasBackground: readStoredString(BG_KEY, ['dots', 'lines', 'none'] as const, 'dots'),
-  edgeRouting: readStoredString(ROUTING_KEY, ['bezier', 'smoothstep', 'straight'] as const, 'bezier'),
+  edgeRouting: readStoredString(ROUTING_KEY, EDGE_ROUTINGS, 'bezier'),
   showCardIO: readStoredBool(CARD_IO_KEY, true),
   showCardValue: readStoredBool(CARD_VALUE_KEY, true),
   showEdgeFlow: readStoredBool(EDGE_FLOW_KEY, true),
+  showLineBridges: readStoredBool(LINE_BRIDGES_KEY, true),
   showComments: readStoredBool(COMMENTS_KEY, true),
+  myReactions: readMyReactions(),
+  layoutSpacing: readStoredString(SPACING_KEY, LAYOUT_SPACINGS, 'normal'),
 
   setViewMode: (viewMode) => set({ viewMode }),
   toggleViewMode: () => set((state) => ({ viewMode: state.viewMode === '2d' ? '3d' : '2d' })),
@@ -331,8 +375,37 @@ export const useUiStore = create<UiState>()((set) => ({
     writeStorage(EDGE_FLOW_KEY, String(showEdgeFlow));
     set({ showEdgeFlow });
   },
+  setShowLineBridges: (showLineBridges) => {
+    writeStorage(LINE_BRIDGES_KEY, String(showLineBridges));
+    set({ showLineBridges });
+  },
   setShowComments: (showComments) => {
     writeStorage(COMMENTS_KEY, String(showComments));
     set({ showComments });
+  },
+  setMyReaction: (nodeId, emoji, mine) => {
+    const current = get().myReactions[nodeId] ?? [];
+    const nextForNode = mine
+      ? [...current.filter((candidate) => candidate !== emoji), emoji]
+      : current.filter((candidate) => candidate !== emoji);
+    const myReactions = { ...get().myReactions, [nodeId]: nextForNode };
+    if (nextForNode.length === 0) {
+      delete myReactions[nodeId];
+    }
+    writeStorage(MY_REACTIONS_KEY, JSON.stringify(myReactions));
+    set({ myReactions });
+  },
+  setLayoutSpacing: (layoutSpacing) => {
+    writeStorage(SPACING_KEY, layoutSpacing);
+    set({ layoutSpacing });
+  },
+  clearMyReactions: (nodeId) => {
+    if (!get().myReactions[nodeId]) {
+      return;
+    }
+    const myReactions = { ...get().myReactions };
+    delete myReactions[nodeId];
+    writeStorage(MY_REACTIONS_KEY, JSON.stringify(myReactions));
+    set({ myReactions });
   },
 }));

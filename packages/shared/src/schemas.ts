@@ -38,6 +38,19 @@ export const EDGE_DIRECTIONS = ['one-way', 'two-way'] as const;
 
 export const EDGE_STYLES = ['solid', 'dashed', 'dotted', 'animated'] as const;
 
+/**
+ * Line shape of a connection: `l-shape` bends once, `z-shape` bends twice around a movable middle
+ * segment, `smart` finds a right-angled route around other cards.
+ */
+export const EDGE_ROUTINGS = [
+  'bezier',
+  'smoothstep',
+  'straight',
+  'l-shape',
+  'z-shape',
+  'smart',
+] as const;
+
 export const NODE_SHAPES = [
   'card',
   'rectangle',
@@ -101,6 +114,7 @@ export const NodeCategorySchema = z.enum(NODE_CATEGORIES);
 export const EdgeTypeSchema = z.enum(EDGE_TYPES);
 export const EdgeDirectionSchema = z.enum(EDGE_DIRECTIONS);
 export const EdgeStyleSchema = z.enum(EDGE_STYLES);
+export const EdgeRoutingSchema = z.enum(EDGE_ROUTINGS);
 export const NodeShapeSchema = z.enum(NODE_SHAPES);
 export const FillStyleSchema = z.enum(FILL_STYLES);
 export const StrokeStyleSchema = z.enum(STROKE_STYLES);
@@ -224,11 +238,18 @@ export const RoleNodeSchema = z.object({
   codeLang: z.string().max(32).nullable().optional().default(null),
   tableColumns: z.array(TableColumnSchema).max(60).optional().default([]),
   reactions: z.record(z.string().max(16), z.number().int().min(0).max(9999)).optional().default({}),
+  /** Names of who added each reaction (older votes may have a count but no name). */
+  reactors: z
+    .record(z.string().max(16), z.array(z.string().max(80)).max(500))
+    .optional(),
   sysMeta: SystemMetaSchema.nullable().optional().default(null),
   customType: typeId.nullable().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
 });
+
+/** Most hand-placed waypoints one connection may carry. */
+export const MAX_EDGE_WAYPOINTS = 20;
 
 export const ConnectionEdgeSchema = z.object({
   id: z.string().min(1),
@@ -246,6 +267,10 @@ export const ConnectionEdgeSchema = z.object({
   controlPoint: PositionSchema.nullable().optional().default(null),
   sourceAnchor: EdgeAnchorSchema.nullable().optional(),
   targetAnchor: EdgeAnchorSchema.nullable().optional(),
+  /** Per-connection line shape; null/absent follows the canvas-wide connector style. */
+  routing: EdgeRoutingSchema.nullable().optional(),
+  /** Hand-placed bend points a Smart line must pass through, in order. */
+  waypoints: z.array(PositionSchema).max(MAX_EDGE_WAYPOINTS).nullable().optional(),
   customType: typeId.nullable().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
@@ -282,12 +307,29 @@ export const StoryStepSchema = z.object({
   targetId: z.string().min(1),
   title: shortText,
   caption: z.string().max(2000),
+  /** Speaker notes, shown only in the presenter's notes panel. */
+  notes: z.string().max(4000).optional(),
+  /** Seconds this step stays on screen during auto-play. */
+  durationSec: z.number().int().min(1).max(600).optional(),
 });
 
 export const StorySchema = z.object({
   id: z.string().min(1),
   name: shortText.min(1, 'Story name is required'),
   steps: z.array(StoryStepSchema).max(200),
+});
+
+/** A dot-voting round: each person gets `votesPerPerson` votes of `emoji` until it ends. */
+export const VotingSessionSchema = z.object({
+  id: z.string().min(1),
+  emoji: z.string().min(1).max(16),
+  votesPerPerson: z.number().int().min(1).max(50),
+  startedBy: z.string().max(80),
+  startedAt: z.string(),
+  /** Deadline from the timer; null means it runs until someone ends it. */
+  endsAt: z.string().nullable(),
+  /** Set when someone ends the vote early. */
+  endedAt: z.string().nullable(),
 });
 
 export const BoardVersionSchema = z.object({
@@ -321,6 +363,7 @@ export const BoardSchema = z.object({
   customNodeTypes: z.array(CustomNodeTypeSchema).max(100).optional(),
   customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100).optional(),
   healthRules: z.array(HealthRuleSchema).max(100).optional(),
+  votingSession: VotingSessionSchema.nullable().optional(),
   stories: z.array(StorySchema),
   comments: z.array(BoardCommentSchema).default([]),
   nodes: z.array(RoleNodeSchema),
@@ -396,6 +439,7 @@ export const UpdateBoardInputSchema = z
     customNodeTypes: z.array(CustomNodeTypeSchema).max(100),
     customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100),
     healthRules: z.array(HealthRuleSchema).max(100),
+    votingSession: VotingSessionSchema.nullable(),
     stories: z.array(StorySchema),
     comments: z.array(BoardCommentSchema),
   })
@@ -425,3 +469,28 @@ export const BoardEventSchema = z.object({
   actor: z.string().nullable(),
   at: z.string(),
 });
+
+const PresencePointSchema = z.object({ x: z.number().finite(), y: z.number().finite() });
+
+/** Live, never-stored state of one browser tab looking at a board (cursor, viewport, follow mode). */
+export const PresencePeerSchema = z.object({
+  clientId: z.string().min(1).max(80),
+  name: z.string().max(80),
+  cursor: PresencePointSchema.nullable(),
+  /** Centre of the visible canvas in flow coordinates, plus zoom. */
+  view: PresencePointSchema.extend({ zoom: z.number().finite().positive() }).nullable(),
+  presenting: z
+    .object({ storyId: z.string().min(1).max(200), stepIndex: z.number().int().min(0) })
+    .nullable(),
+  /** True while this person asks everyone to follow their view. */
+  leading: z.boolean(),
+});
+
+export const PresenceMessageSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('state'), boardId: z.string().min(1), peer: PresencePeerSchema }),
+  z.object({
+    kind: z.literal('leave'),
+    boardId: z.string().min(1),
+    clientId: z.string().min(1).max(80),
+  }),
+]);

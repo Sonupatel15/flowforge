@@ -16,6 +16,8 @@ import {
 import { cn } from '@/lib/utils';
 import { useUiStore } from '@/store/uiStore';
 
+import { UserTemplatesSection } from './UserTemplatesSection';
+
 export const STENCIL_DRAG_MIME = 'application/x-flowforge-stencil';
 
 export function ComponentLibraryPanel(): React.JSX.Element | null {
@@ -240,6 +242,7 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
             ))}
           </div>
           <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
+            <UserTemplatesSection />
             <p className="text-[11px] text-muted-foreground">
               Start a new sheet from Org, Workflow, ER Schema, Brainstorm, or System Design
               templates.

@@ -1,5 +1,7 @@
 import type { CreateBoardInput } from '@flowforge/shared';
 
+import { type SharedLink, type ShareGrant, unwrapSharePayload, wrapSharePayload } from './shareAccess';
+
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) {
@@ -42,7 +44,10 @@ async function decompressText(encoded: string): Promise<string> {
 }
 
 /** Encodes a sheet into a zero-backend shareable URL hash (`#state=...`) for static Cloudflare Pages hosting. */
-export async function buildCompressedShareUrl(board: CreateBoardInput): Promise<string> {
+export async function buildCompressedShareUrl(
+  board: CreateBoardInput,
+  grant?: ShareGrant,
+): Promise<string> {
   // Everything the sheet holds travels in the link (tab colour, folder, comments, pen strokes,
   // custom types, health rules…); only very large embedded images are dropped.
   const compact: CreateBoardInput = {
@@ -53,16 +58,25 @@ export async function buildCompressedShareUrl(board: CreateBoardInput): Promise<
       imageUrl: n.imageUrl && n.imageUrl.length > 8000 ? null : n.imageUrl,
     })),
   };
-  const encoded = await compressText(JSON.stringify(compact));
+  // Without a grant the payload is the bare sheet, exactly like links made before permissions.
+  const payload = grant ? wrapSharePayload(compact, grant, new Date()) : compact;
+  const encoded = await compressText(JSON.stringify(payload));
   return `${window.location.origin}/#state=${encoded}`;
 }
 
-export async function parseSharedStateFromHash(hash: string): Promise<CreateBoardInput | null> {
+/** Decodes a `#state=` link: the sheet plus its permission/expiry grant (null for older links). */
+export async function parseSharedLinkFromHash(hash: string): Promise<SharedLink | null> {
   if (!hash.startsWith('#state=')) {
     return null;
   }
   const encoded = hash.slice('#state='.length).trim();
   if (!encoded) return null;
   const json = await decompressText(encoded);
-  return JSON.parse(json) as CreateBoardInput;
+  return unwrapSharePayload(JSON.parse(json));
+}
+
+/** Decodes just the sheet of a `#state=` link (any version). */
+export async function parseSharedStateFromHash(hash: string): Promise<CreateBoardInput | null> {
+  const link = await parseSharedLinkFromHash(hash);
+  return link ? link.board : null;
 }

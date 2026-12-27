@@ -1,5 +1,13 @@
 import type { BoardSummary } from '@flowforge/shared';
-import { ChevronDown, LayoutGrid, Pencil, Plus, Trash2 } from 'lucide-react';
+import {
+  ChevronDown,
+  LayoutGrid,
+  LayoutTemplate,
+  Pencil,
+  Plus,
+  Share2,
+  Trash2,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -18,7 +26,9 @@ import {
 import { createBoard, deleteCurrentBoard, renameBoard } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { navigateToBoard } from '@/lib/router';
+import { removeSharedCopy } from '@/lib/sharedCopies';
 import { useGraphStore } from '@/store/graphStore';
+import { usePlatformUiStore } from '@/store/platformUiStore';
 
 interface BoardMenuProps {
   readOnly: boolean;
@@ -29,6 +39,9 @@ type OpenDialog = 'create' | 'rename' | 'delete' | null;
 export function BoardMenu({ readOnly }: BoardMenuProps): React.JSX.Element {
   const boardId = useGraphStore((state) => state.boardId);
   const boardName = useGraphStore((state) => state.boardName);
+  const isSharedCopy = usePlatformUiStore((state) =>
+    boardId ? state.sheetGrants[boardId] !== undefined : false,
+  );
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const [openDialog, setOpenDialog] = useState<OpenDialog>(null);
   // Snapshot of the name for the delete prompt so it doesn't change while the dialog closes.
@@ -74,6 +87,23 @@ export function BoardMenu({ readOnly }: BoardMenuProps): React.JSX.Element {
               </span>
             </DropdownMenuCheckItem>
           ))}
+          {readOnly && boardId && isSharedCopy && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                destructive
+                onSelect={() => {
+                  removeSharedCopy(boardId).catch((error: unknown) => {
+                    toast.error('Could not remove the shared copy', {
+                      description: error instanceof Error ? error.message : undefined,
+                    });
+                  });
+                }}
+              >
+                <Trash2 /> Remove this shared copy
+              </DropdownMenuItem>
+            </>
+          )}
           {!readOnly && (
             <>
               <DropdownMenuSeparator />
@@ -82,6 +112,18 @@ export function BoardMenu({ readOnly }: BoardMenuProps): React.JSX.Element {
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setOpenDialog('rename')} disabled={!boardId}>
                 <Pencil /> Rename sheet…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => usePlatformUiStore.getState().setShareDialogOpen(true)}
+                disabled={!boardId}
+              >
+                <Share2 /> Share &amp; default permission…
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => usePlatformUiStore.getState().setSaveTemplateOpen(true)}
+                disabled={!boardId}
+              >
+                <LayoutTemplate /> Save as template…
               </DropdownMenuItem>
               <DropdownMenuItem
                 destructive

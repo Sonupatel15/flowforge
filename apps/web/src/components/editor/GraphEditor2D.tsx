@@ -1,4 +1,8 @@
-import { NODE_SHAPE_META, resolveEdgeColor, resolveNodeColor } from '@flowforge/shared';
+import {
+  type ConnectionEdge,
+  type CustomEdgeType,
+  resolveNodeColor,
+} from '@flowforge/shared';
 import {
   applyNodeChanges,
   Background,
@@ -19,7 +23,7 @@ import {
   useReactFlow,
   useViewport,
 } from '@xyflow/react';
-import { toPng, toSvg } from 'html-to-image';
+import type { toPng } from 'html-to-image';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -35,17 +39,23 @@ import {
   ClipboardPaste,
   Copy,
   Crosshair,
+  Grid2x2Check,
   Link2,
   ListChecks,
   Lock,
   Maximize,
   Plus,
   Radar,
+  RectangleHorizontal,
+  Scaling,
   Scissors,
   SendToBack,
   ServerCrash,
   SlidersHorizontal,
   Spline,
+  Square as SquareIcon,
+  StretchHorizontal,
+  StretchVertical,
   Trash2,
   Unlock,
   X,
@@ -66,6 +76,7 @@ import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useFailureImpact, useHighlight, useVisibleGraph } from '@/hooks/useDerivedGraph';
 import type { ResolvedTheme } from '@/hooks/useTheme';
+import { handleToolbarKeyDown } from '@/lib/a11y';
 import {
   addImageNodeFromFile,
   addNode,
@@ -77,9 +88,15 @@ import {
   distributeSelection,
   duplicateSelection,
   fitSwimlanes,
+  makeSameSize,
   pasteSelection,
+  renderedSizeOf,
   runAutoLayout,
+  runPackLayout,
+  runTidyUp,
 } from '@/lib/actions';
+import { carriedNodeIds } from '@/lib/containers';
+import { edgeTypeLabel } from '@/lib/customTypes';
 import { downloadDataUrl } from '@/lib/download';
 import { isEdgeDimmed, isNodeDimmed } from '@/lib/highlight';
 import { DEFAULT_NODE_SIZE, type NodeSize } from '@/lib/layout';
@@ -88,16 +105,21 @@ import { cn, defaultZIndexForShape, modKeyLabel, slugify } from '@/lib/utils';
 import { type PngExportOptions, registerViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { isDrawingCanvasTool, useUiStore } from '@/store/uiStore';
+import { useEdgeColorResolver } from '@/store/viewAidsStore';
 
 import { AlignmentGuides, type GuideLines } from './AlignmentGuides';
 import { CanvasContextMenu, type ContextMenuItem } from './CanvasContextMenu';
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from './canvasZoom';
+import { CollaborationLayer } from './CollaborationLayer';
 import { ConnectionEdgeLine } from './ConnectionEdgeLine';
+import { FloatingConnectionToolbar } from './FloatingConnectionToolbar';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import type { ConnectionFlowEdge, RoleFlowNode } from './flowTypes';
 import { FreehandCanvasOverlay } from './FreehandCanvasOverlay';
 import { LaserPointerOverlay } from './LaserPointerOverlay';
+import { LintBadgesOverlay } from './LintBadgesOverlay';
 import { RoleNodeCard } from './RoleNodeCard';
+import { VersionComparePanel, VersionDiffOverlay } from './VersionDiffOverlay';
 
 const nodeTypes: NodeTypes = { role: RoleNodeCard };
 const edgeTypes: EdgeTypes = { connection: ConnectionEdgeLine };
@@ -134,6 +156,17 @@ function updateSelectedIds(
     }
   }
   return [...selected];
+}
+
+function connectionAriaLabel(
+  connection: ConnectionEdge,
+  titleById: Map<string, string>,
+  customEdgeTypes: CustomEdgeType[],
+): string {
+  const label = connection.label ? ` “${connection.label}”` : '';
+  const source = titleById.get(connection.source) ?? 'Untitled';
+  const target = titleById.get(connection.target) ?? 'Untitled';
+  return `${edgeTypeLabel(connection, customEdgeTypes)} connection${label} from ${source} to ${target}`;
 }
 
 function isExportableElement(element: HTMLElement): boolean {
@@ -250,6 +283,8 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   const sketchMode = useUiStore((state) => state.sketchMode);
   const showMinimap = useUiStore((state) => state.showMinimap);
   const trafficSimulation = useUiStore((state) => state.trafficSimulation);
+  const resolveEdgeColor = useEdgeColorResolver();
+  const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [spacePan, setSpacePan] = useState(false);
   const [alignGuides, setAlignGuides] = useState<GuideLines>(NO_GUIDES);
@@ -334,6 +369,16 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
     setFlowNodes((previous) => buildFlowNodes(previous));
   }, [buildFlowNodes]);
 
+  // Keyed on the titles only, so moving cards does not rebuild every edge.
+  const nodeTitlesJson = useMemo(
+    () => JSON.stringify(visibleNodes.map((node) => [node.id, node.title || 'Untitled'])),
+    [visibleNodes],
+  );
+  const titleById = useMemo(
+    () => new Map<string, string>(JSON.parse(nodeTitlesJson) as Array<[string, string]>),
+    [nodeTitlesJson],
+  );
+
   const flowEdges = useMemo((): ConnectionFlowEdge[] => {
     const selectedEdgeIds = new Set(selection.edgeIds);
     return visibleEdges.map((connection) => {
@@ -352,6 +397,8 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       reconnectable: !readOnly,
       markerEnd: marker,
       markerStart: connection.direction === 'two-way' ? marker : undefined,
+      // Screen readers get the connection type in words, not only as a colour.
+      ariaLabel: connectionAriaLabel(connection, titleById, customEdgeTypes),
       data: {
         connection: effectiveConnection,
         dimmed: isEdgeDimmed(highlight, connection.id),
@@ -360,7 +407,17 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       },
     };
     });
-  }, [visibleEdges, selection.edgeIds, highlight, readOnly, trafficSimulation, failureImpact]);
+  }, [
+    visibleEdges,
+    titleById,
+    selection.edgeIds,
+    highlight,
+    readOnly,
+    trafficSimulation,
+    failureImpact,
+    resolveEdgeColor,
+    customEdgeTypes,
+  ]);
 
   /* ---------- View commands for toolbar, search, presentation and export ---------- */
 
@@ -431,20 +488,28 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       },
       exportPng: async (opts) => {
         const scale = opts?.scale ?? 3;
-        downloadDataUrl(await toPng(flowElement(), exportOptions(opts)), exportFilename('png'));
+        // html-to-image is only needed for exports, so it is loaded on first use.
+        const { toPng: renderPng } = await import('html-to-image');
+        downloadDataUrl(await renderPng(flowElement(), exportOptions(opts)), exportFilename('png'));
         toast.success(
           `Exported high-resolution PNG (${scale}×${opts?.transparent ? ', transparent' : ''})`,
         );
       },
       capturePngDataUrl: async () => {
         try {
-          return await toPng(flowElement(), exportOptions());
+          const { toPng: renderPng } = await import('html-to-image');
+          return await renderPng(flowElement(), exportOptions());
         } catch {
           return null;
         }
       },
+      getViewport: () => reactFlow.getViewport(),
+      setViewport: (viewport) => {
+        void reactFlow.setViewport(viewport, { duration: 300 });
+      },
       exportSvg: async (opts) => {
-        downloadDataUrl(await toSvg(flowElement(), exportOptions(opts)), exportFilename('svg'));
+        const { toSvg: renderSvg } = await import('html-to-image');
+        downloadDataUrl(await renderSvg(flowElement(), exportOptions(opts)), exportFilename('svg'));
         toast.success('Exported vector SVG');
       },
     });
@@ -470,44 +535,36 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   }, []);
 
   const handleNodeDragStart: OnNodeDrag<RoleFlowNode> = useCallback(
-    (_event, node): void => {
-      const role = node.data.role;
+    (_event, node, draggedNodes): void => {
       const allNodes = useGraphStore.getState().nodes;
-      const childMap = new Map<string, { id: string; x: number; y: number }>();
+      const movingIds = new Set(draggedNodes.map((dragged) => dragged.id));
+      movingIds.add(node.id);
 
-      // Frames and swimlanes carry the nodes whose top-left corner lies inside them.
-      if (role.shape === 'frame' || role.shape === 'lane') {
-        const fallback = NODE_SHAPE_META[role.shape];
-        const fw = node.measured?.width ?? role.width ?? fallback.defaultWidth;
-        const fh = node.measured?.height ?? role.height ?? fallback.defaultHeight;
-        for (const n of allNodes) {
-          if (
-            n.id !== role.id &&
-            !n.locked &&
-            n.position.x >= node.position.x &&
-            n.position.y >= node.position.y &&
-            n.position.x <= node.position.x + fw &&
-            n.position.y <= node.position.y + fh
-          ) {
-            childMap.set(n.id, { id: n.id, x: n.position.x, y: n.position.y });
-          }
+      // Grouped siblings (Ctrl+G) travel with any dragged member of their group.
+      const groupIds = new Set(
+        allNodes
+          .filter((n) => movingIds.has(n.id) && n.groupId)
+          .map((n) => n.groupId as string),
+      );
+      const followerIds = new Set<string>();
+      for (const n of allNodes) {
+        if (!movingIds.has(n.id) && !n.locked && n.groupId && groupIds.has(n.groupId)) {
+          followerIds.add(n.id);
         }
       }
-
-      // Also carry grouped siblings (Ctrl+G) along with the dragged node
-      if (role.groupId) {
-        for (const n of allNodes) {
-          if (n.id !== role.id && !n.locked && n.groupId === role.groupId) {
-            childMap.set(n.id, { id: n.id, x: n.position.x, y: n.position.y });
-          }
-        }
+      // Frames and swimlanes (also nested ones) carry the unlocked items inside them.
+      const carried = carriedNodeIds([...movingIds, ...followerIds], allNodes, renderedSizeOf());
+      for (const id of carried) {
+        followerIds.add(id);
       }
 
-      if (childMap.size > 0) {
+      if (followerIds.size > 0) {
         frameDragStartRef.current = {
-          frameId: role.id,
+          frameId: node.id,
           startPos: { x: node.position.x, y: node.position.y },
-          childOrigins: [...childMap.values()],
+          childOrigins: allNodes
+            .filter((n) => followerIds.has(n.id))
+            .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })),
         };
       } else {
         frameDragStartRef.current = null;
@@ -824,6 +881,24 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
             shortcut: '⇧L',
             onSelect: () => runAutoLayout('LR'),
           },
+          {
+            label: 'Fit into rectangle (compact grid)',
+            icon: RectangleHorizontal,
+            shortcut: 'Alt+L',
+            onSelect: () => runPackLayout('screen'),
+          },
+          {
+            label: 'Fit into square (compact grid)',
+            icon: SquareIcon,
+            shortcut: 'Alt+⇧L',
+            onSelect: () => runPackLayout('square'),
+          },
+          {
+            label: 'Tidy up (snap to grid)',
+            icon: Grid2x2Check,
+            shortcut: 'Alt+T',
+            onSelect: runTidyUp,
+          },
           fitItem,
         ];
       }
@@ -899,6 +974,15 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
               duplicateSelection();
             },
           },
+          ...(graph.selection.nodeIds.length >= 2 && graph.selection.nodeIds.includes(target.id)
+            ? [
+                {
+                  label: 'Make same size',
+                  icon: Scaling,
+                  onSelect: () => makeSameSize('both'),
+                },
+              ]
+            : []),
           {
             label: 'Bring to front',
             icon: BringToFront,
@@ -982,7 +1066,10 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         onExit={() => useUiStore.getState().setCanvasTool('select')}
       />
       {!isPresenting && !isLaserTool && !isDrawingTool && !isConnectTool && (
-        <FloatingSelectionToolbar readOnly={readOnly} />
+        <>
+          <FloatingSelectionToolbar readOnly={readOnly} />
+          <FloatingConnectionToolbar readOnly={readOnly} />
+        </>
       )}
       <ReactFlow<RoleFlowNode, ConnectionFlowEdge>
         nodes={flowNodes}
@@ -1049,10 +1136,13 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
             size={canvasBackground === 'lines' ? 1 : 1.2}
           />
         )}
+        <CollaborationLayer readOnly={readOnly} />
         {!isPresenting && (
           <>
             <FreehandCanvasOverlay readOnly={readOnly} suspended={spacePan} />
             <AlignmentGuides guides={alignGuides} />
+            <LintBadgesOverlay />
+            <VersionDiffOverlay />
             <div className="pointer-events-none absolute bottom-3 left-14 z-30 flex items-center gap-1.5">
               <ZoomPill />
             </div>
@@ -1102,6 +1192,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         <div
           role="toolbar"
           aria-label="Align and distribute selected roles"
+          onKeyDown={handleToolbarKeyDown}
           className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border bg-card/95 p-1 shadow-md backdrop-blur"
         >
           <span className="px-2 text-[11px] font-semibold text-muted-foreground">
@@ -1194,8 +1285,41 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
               </Tooltip>
             </>
           )}
+          <div className="mx-0.5 h-5 w-px bg-border" />
+          <Tooltip content="Same width (match the widest)">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Make same width"
+              onClick={() => makeSameSize('width')}
+            >
+              <StretchHorizontal className="size-4" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Same height (match the tallest)">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Make same height"
+              onClick={() => makeSameSize('height')}
+            >
+              <StretchVertical className="size-4" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Same size (match the largest)">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Make same size"
+              onClick={() => makeSameSize('both')}
+            >
+              <Scaling className="size-4" />
+            </Button>
+          </Tooltip>
         </div>
       )}
+
+      {!isPresenting && <VersionComparePanel />}
 
       {contextMenu && (
         <CanvasContextMenu

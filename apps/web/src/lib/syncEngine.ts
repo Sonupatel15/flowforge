@@ -6,6 +6,12 @@ import { api, ApiError, isLocalStorageMode } from './api';
 import type { GraphSnapshot } from './graphSnapshot';
 import { CLIENT_ID } from './identity';
 import { subscribeLocalBoardEvents } from './localDb';
+import {
+  clearPendingEdits,
+  loadPendingEdits,
+  rebaseAfterReconnect,
+  savePendingEdits,
+} from './offlineQueue';
 import { diffGraphs, type SyncOperation } from './sync';
 
 const SAVE_DEBOUNCE_MS = isLocalStorageMode() ? 200 : 450;
@@ -17,6 +23,8 @@ export interface SyncEngineCallbacks {
   onSaveError: (message: string) => void;
   onRemoteChange: (actor: string | null) => void;
   onBoardDeleted: () => void;
+  /** Edits saved in this browser while offline were found and are being synced. */
+  onOfflineEditsRestored?: () => void;
 }
 
 function snapshotOf(board: Pick<Board, 'nodes' | 'edges'>): GraphSnapshot {
@@ -25,6 +33,19 @@ function snapshotOf(board: Pick<Board, 'nodes' | 'edges'>): GraphSnapshot {
 
 function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+/** The request never reached the server (offline, server down); status 0 comes from api.ts. */
+function isUnreachable(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 0;
+}
+
+function browserStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -50,6 +71,16 @@ export class BoardSyncEngine {
   private unsubscribeLocalEvents: (() => void) | null = null;
   private unsubscribeStore: (() => void) | null = null;
   private stopped = false;
+  private readonly initialBoard: Board;
+  /** Unsaved edits are waiting for the server to become reachable again. */
+  private offlinePending = false;
+  private offlineNotified = false;
+  private hasStoredOfflineEdits = false;
+  private readonly handleOnline = (): void => {
+    if (this.offlinePending) {
+      void this.resumeAfterReconnect();
+    }
+  };
 
   constructor(board: Board, readOnly: boolean, callbacks: SyncEngineCallbacks) {
     this.boardId = board.id;
@@ -57,6 +88,7 @@ export class BoardSyncEngine {
     this.callbacks = callbacks;
     this.lastSynced = snapshotOf(board);
     this.lastSyncedStrokes = board.freehandStrokes ?? [];
+    this.initialBoard = board;
   }
 
   start(): void {
@@ -77,6 +109,8 @@ export class BoardSyncEngine {
           this.scheduleStrokeSave();
         }
       });
+      window.addEventListener('online', this.handleOnline);
+      this.restoreOfflineEdits();
     }
     this.connectEvents();
   }
@@ -84,6 +118,7 @@ export class BoardSyncEngine {
   stop(): void {
     this.stopped = true;
     this.unsubscribeStore?.();
+    window.removeEventListener('online', this.handleOnline);
     this.unsubscribeLocalEvents?.();
     this.eventSource?.close();
     if (this.saveTimer !== null) {
@@ -135,7 +170,13 @@ export class BoardSyncEngine {
       if (!this.hasPendingGraphChanges()) {
         this.callbacks.onStatusChange('saved');
       }
+      this.clearOfflineEditsIfSynced();
     } catch (error) {
+      if (isUnreachable(error)) {
+        this.keepOfflineEdits();
+        return;
+      }
+      this.stopOfflineReplay();
       this.callbacks.onStatusChange('error');
       this.callbacks.onSaveError(
         error instanceof Error ? error.message : 'Could not save drawings.',
@@ -183,12 +224,19 @@ export class BoardSyncEngine {
       }
       this.lastSynced = target;
       this.callbacks.onStatusChange('saved');
+      this.clearOfflineEditsIfSynced();
     } catch (error) {
-      this.callbacks.onStatusChange('error');
-      this.callbacks.onSaveError(
-        error instanceof Error ? error.message : 'Could not save changes.',
-      );
-      await this.resyncBaseline();
+      if (isUnreachable(error)) {
+        // Keep the old baseline: once reconnected it is rebased and only our edits are replayed.
+        this.keepOfflineEdits();
+      } else {
+        this.stopOfflineReplay();
+        this.callbacks.onStatusChange('error');
+        this.callbacks.onSaveError(
+          error instanceof Error ? error.message : 'Could not save changes.',
+        );
+        await this.resyncBaseline();
+      }
     } finally {
       this.isFlushing = false;
     }
@@ -233,6 +281,105 @@ export class BoardSyncEngine {
         throw error;
       }
     }
+  }
+
+  /** Remembers unsaved edits in this browser until the server is reachable again. */
+  private keepOfflineEdits(): void {
+    this.offlinePending = true;
+    this.callbacks.onStatusChange('error');
+    const storage = browserStorage();
+    if (storage) {
+      const { nodes, edges, freehandStrokes } = useGraphStore.getState();
+      this.hasStoredOfflineEdits = savePendingEdits(storage, {
+        boardId: this.boardId,
+        savedAt: new Date().toISOString(),
+        baseline: this.lastSynced,
+        nodes,
+        edges,
+        freehandStrokes,
+      });
+    }
+    if (!this.offlineNotified) {
+      this.offlineNotified = true;
+      this.callbacks.onSaveError(
+        'The server cannot be reached. Your edits are kept in this browser and will sync when you are back online.',
+      );
+    }
+  }
+
+  private clearOfflineEditsIfSynced(): void {
+    const state = useGraphStore.getState();
+    const synced =
+      state.nodes === this.lastSynced.nodes &&
+      state.edges === this.lastSynced.edges &&
+      this.strokesSynced(state.freehandStrokes);
+    if (synced) this.stopOfflineReplay();
+  }
+
+  private strokesSynced(strokes: FreehandStroke[]): boolean {
+    return (
+      strokes === this.lastSyncedStrokes ||
+      (strokes.length === 0 && this.lastSyncedStrokes.length === 0)
+    );
+  }
+
+  /** The server rejected a save: fall back to the normal error handling (no replay loop). */
+  private stopOfflineReplay(): void {
+    this.offlinePending = false;
+    this.offlineNotified = false;
+    if (this.hasStoredOfflineEdits) {
+      this.hasStoredOfflineEdits = false;
+      const storage = browserStorage();
+      if (storage) clearPendingEdits(storage, this.boardId);
+    }
+  }
+
+  /** Back online: rebase the saved baseline on the server state, then save our edits. */
+  private async resumeAfterReconnect(): Promise<void> {
+    let board: Board;
+    try {
+      board = await api.getBoard(this.boardId);
+    } catch (error) {
+      if (isNotFound(error)) {
+        this.callbacks.onBoardDeleted();
+      }
+      // Still unreachable: the next edit or `online` event tries again.
+      return;
+    }
+    if (this.stopped) return;
+    const { nodes, edges, freehandStrokes } = useGraphStore.getState();
+    this.lastSynced = rebaseAfterReconnect(this.lastSynced, { nodes, edges }, snapshotOf(board));
+    this.offlineNotified = false;
+    // Pick up what others changed meanwhile once our edits are saved.
+    this.refreshRequested = true;
+    this.scheduleSave();
+    if (!this.strokesSynced(freehandStrokes)) {
+      this.scheduleStrokeSave();
+    }
+  }
+
+  /** Edits kept in this browser from an earlier offline session are replayed on open. */
+  private restoreOfflineEdits(): void {
+    if (isLocalStorageMode()) return;
+    const storage = browserStorage();
+    const pending = storage ? loadPendingEdits(storage, this.boardId) : null;
+    if (!pending) return;
+    this.hasStoredOfflineEdits = true;
+    this.offlinePending = true;
+    this.lastSynced = rebaseAfterReconnect(
+      pending.baseline,
+      pending,
+      snapshotOf(this.initialBoard),
+    );
+    this.refreshRequested = true;
+    // The store subscription sees the change and schedules the saves.
+    useGraphStore.getState().replaceFromServer({
+      ...this.initialBoard,
+      nodes: pending.nodes,
+      edges: pending.edges,
+      freehandStrokes: pending.freehandStrokes,
+    });
+    this.callbacks.onOfflineEditsRestored?.();
   }
 
   /** After a failed save, diff future saves against what the server really has. */
@@ -302,6 +449,11 @@ export class BoardSyncEngine {
 
   private async runRequestedRefresh(): Promise<void> {
     if (!this.refreshRequested || this.stopped) {
+      return;
+    }
+    if (this.offlinePending) {
+      // Loading the server copy now would overwrite edits made offline: save them first.
+      void this.resumeAfterReconnect();
       return;
     }
     this.refreshRequested = false;
