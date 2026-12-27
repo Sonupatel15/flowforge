@@ -3,7 +3,10 @@ import type {
   BoardComment,
   BoardVersion,
   ConnectionEdge,
+  CustomEdgeType,
+  CustomNodeType,
   FreehandStroke,
+  HealthRule,
   Position,
   RoleNode,
   Story,
@@ -14,7 +17,7 @@ import { DEFAULT_NODE_ICON } from '@flowforge/shared';
 import { create, type StateCreator } from 'zustand';
 
 import type { GraphSnapshot } from '@/lib/graphSnapshot';
-import { createId, nowIso } from '@/lib/utils';
+import { createId, defaultZIndexForShape, nowIso } from '@/lib/utils';
 
 const HISTORY_LIMIT = 100;
 /** Edits with the same key inside this window become one undo step (e.g. typing a title). */
@@ -57,6 +60,9 @@ export interface GraphState {
   comments: BoardComment[];
   freehandStrokes: FreehandStroke[];
   versions: BoardVersion[];
+  customNodeTypes: CustomNodeType[];
+  customEdgeTypes: CustomEdgeType[];
+  healthRules: HealthRule[];
   nodes: RoleNode[];
   edges: ConnectionEdge[];
   selection: Selection;
@@ -77,6 +83,8 @@ export interface GraphState {
   removeStroke: (strokeId: string) => void;
   clearStrokes: () => void;
   setVersions: (versions: BoardVersion[]) => void;
+  setCustomTypes: (types: { nodeTypes?: CustomNodeType[]; edgeTypes?: CustomEdgeType[] }) => void;
+  setHealthRules: (rules: HealthRule[]) => void;
 
   addNode: (input: NewNodeInput) => RoleNode | null;
   updateNode: (nodeId: string, patch: UpdateNodeInput, historyKey?: string) => void;
@@ -121,6 +129,9 @@ const initialData = {
   comments: [],
   freehandStrokes: [],
   versions: [],
+  customNodeTypes: [],
+  customEdgeTypes: [],
+  healthRules: [],
   nodes: [],
   edges: [],
   selection: EMPTY_SELECTION,
@@ -183,6 +194,9 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       comments: board.comments ?? [],
       freehandStrokes: board.freehandStrokes ?? [],
       versions: board.versions ?? [],
+      customNodeTypes: board.customNodeTypes ?? [],
+      customEdgeTypes: board.customEdgeTypes ?? [],
+      healthRules: board.healthRules ?? [],
       nodes: board.nodes,
       edges: board.edges,
     });
@@ -197,6 +211,9 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       comments: board.comments ?? [],
       freehandStrokes: board.freehandStrokes ?? [],
       versions: board.versions ?? [],
+      customNodeTypes: board.customNodeTypes ?? [],
+      customEdgeTypes: board.customEdgeTypes ?? [],
+      healthRules: board.healthRules ?? [],
       nodes: board.nodes,
       edges: board.edges,
       selection: pruneSelection(state.selection, snapshot),
@@ -258,6 +275,17 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     set({ versions });
   },
 
+  setCustomTypes: ({ nodeTypes, edgeTypes }) => {
+    set((state) => ({
+      customNodeTypes: nodeTypes ?? state.customNodeTypes,
+      customEdgeTypes: edgeTypes ?? state.customEdgeTypes,
+    }));
+  },
+
+  setHealthRules: (healthRules) => {
+    set({ healthRules });
+  },
+
   addNode: (input) => {
     const { boardId } = get();
     if (!boardId) {
@@ -289,7 +317,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       fontFamily: input.fontFamily ?? (shape === 'sticky' ? 'hand' : 'sans'),
       fontSize: input.fontSize ?? 'md',
       textAlign: input.textAlign ?? 'left',
-      zIndex: input.zIndex ?? (shape === 'frame' ? -10 : 0),
+      zIndex: input.zIndex ?? defaultZIndexForShape(shape),
       locked: input.locked ?? false,
       groupId: input.groupId ?? null,
       imageUrl: input.imageUrl ?? null,
@@ -297,6 +325,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       tableColumns: input.tableColumns ?? [],
       reactions: input.reactions ?? {},
       sysMeta: input.sysMeta ?? null,
+      customType: input.customType ?? null,
       createdBy: input.createdBy ?? '',
       updatedAt: nowIso(),
     };
@@ -605,6 +634,9 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       style: input.style ?? 'solid',
       color: input.color ?? null,
       controlPoint: input.controlPoint ?? null,
+      sourceAnchor: input.sourceAnchor ?? null,
+      targetAnchor: input.targetAnchor ?? null,
+      customType: input.customType ?? null,
       createdBy: input.createdBy ?? '',
       updatedAt: nowIso(),
     };

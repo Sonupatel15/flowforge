@@ -9,12 +9,28 @@ import {
   duplicateSelection,
   pasteSelection,
   runAutoLayout,
+  selectNodeInDirection,
   startPresentation,
 } from '@/lib/actions';
+import type { NavDirection } from '@/lib/keyboardNav';
 import { isTypingTarget } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { isDrawingCanvasTool, useUiStore } from '@/store/uiStore';
+
+const NAV_KEYS: Record<string, NavDirection | undefined> = {
+  arrowup: 'up',
+  arrowdown: 'down',
+  arrowleft: 'left',
+  arrowright: 'right',
+};
+
+function isCanvasOrBody(target: EventTarget | null): boolean {
+  return (
+    target === document.body ||
+    (target instanceof HTMLElement && target.closest('.react-flow') !== null)
+  );
+}
 
 function hasOpenDialog(): boolean {
   return document.querySelector('[role="dialog"][data-state="open"]') !== null;
@@ -72,6 +88,18 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
       if (event.altKey && key === 'd') {
         event.preventDefault();
         ui.setDetailsOpen(!ui.detailsOpen);
+        return;
+      }
+      if (event.altKey && key === 'o') {
+        event.preventDefault();
+        ui.setOutlineOpen(!ui.outlineOpen);
+        return;
+      }
+      // Alt + arrows: move the selection to the nearest node in that direction.
+      const navDirection = NAV_KEYS[key];
+      if (event.altKey && !isModifierPressed && navDirection && ui.viewMode === '2d') {
+        event.preventDefault();
+        selectNodeInDirection(navDirection);
         return;
       }
 
@@ -164,6 +192,16 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
           return;
         case 'f':
           getViewCommands().fitView();
+          return;
+        case 'enter':
+          // Only from the canvas or page body, so focused buttons and links keep their own Enter.
+          if (
+            isCanvasOrBody(event.target) &&
+            graph.selection.nodeIds.length + graph.selection.edgeIds.length > 0
+          ) {
+            event.preventDefault();
+            ui.setDetailsOpen(true);
+          }
           return;
         case 'g':
           ui.toggleViewMode();

@@ -1,4 +1,4 @@
-import { resolveEdgeColor } from '@flowforge/shared';
+import { type EdgeAnchor, resolveEdgeColor } from '@flowforge/shared';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { type EdgeRouting, useUiStore } from '@/store/uiStore';
 
-import { getFloatingEdgeParams } from './floatingEdge';
+import { getFloatingEdgeParams, nearestAnchor, nodeBox } from './floatingEdge';
 import type { ConnectionFlowEdge } from './flowTypes';
 
 function strokeDashFor(style: string): string | undefined {
@@ -74,6 +74,10 @@ function ConnectionEdgeLineComponent({
   const edgeRouting = useUiStore((state) => state.edgeRouting);
   const showEdgeFlow = useUiStore((state) => state.showEdgeFlow);
   const [draggingPoint, setDraggingPoint] = useState<{ x: number; y: number } | null>(null);
+  const [draggingAnchor, setDraggingAnchor] = useState<{
+    end: 'source' | 'target';
+    anchor: EdgeAnchor;
+  } | null>(null);
 
   if (
     !data ||
@@ -85,9 +89,13 @@ function ConnectionEdgeLineComponent({
     return null;
   }
 
-  const { connection, dimmed, readOnly } = data;
+  const { connection, dimmed, readOnly, broken } = data;
   const color = resolveEdgeColor(connection.type, connection.color);
-  const params = getFloatingEdgeParams(sourceNode, targetNode);
+  const sourceAnchor =
+    draggingAnchor?.end === 'source' ? draggingAnchor.anchor : (connection.sourceAnchor ?? null);
+  const targetAnchor =
+    draggingAnchor?.end === 'target' ? draggingAnchor.anchor : (connection.targetAnchor ?? null);
+  const params = getFloatingEdgeParams(sourceNode, targetNode, sourceAnchor, targetAnchor);
   const activeControl = draggingPoint ?? connection.controlPoint ?? null;
   const [path, labelX, labelY] = buildEdgePath(edgeRouting, params, activeControl);
 
@@ -142,6 +150,73 @@ function ConnectionEdgeLineComponent({
     window.addEventListener('pointerup', onUp);
   }
 
+  /** Drag an endpoint along its node's border to pin where the arrow attaches; double-click unpins it. */
+  function handleAnchorDragStart(
+    end: 'source' | 'target',
+    event: ReactPointerEvent<HTMLElement>,
+  ): void {
+    if (readOnly || !sourceNode || !targetNode) {
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    const box = nodeBox(end === 'source' ? sourceNode : targetNode);
+    let latest: EdgeAnchor | null = null;
+
+    function onMove(moveEvent: PointerEvent): void {
+      const flowPos = reactFlow.screenToFlowPosition({
+        x: moveEvent.clientX,
+        y: moveEvent.clientY,
+      });
+      latest = nearestAnchor(box, flowPos);
+      setDraggingAnchor({ end, anchor: latest });
+    }
+
+    function onUp(): void {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (latest) {
+        useGraphStore
+          .getState()
+          .updateEdge(id, end === 'source' ? { sourceAnchor: latest } : { targetAnchor: latest });
+      }
+      setDraggingAnchor(null);
+    }
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
+  function renderAnchorHandle(end: 'source' | 'target'): React.JSX.Element {
+    const pinned = end === 'source' ? sourceAnchor : targetAnchor;
+    const x = end === 'source' ? params.sourceX : params.targetX;
+    const y = end === 'source' ? params.sourceY : params.targetY;
+    const label = end === 'source' ? 'start' : 'arrow end';
+    return (
+      <button
+        key={end}
+        type="button"
+        className={cn(
+          'nodrag nopan pointer-events-auto absolute size-3.5 cursor-move rounded-full border-2 bg-card shadow',
+          pinned && 'bg-primary',
+        )}
+        style={{
+          transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+          borderColor: color,
+        }}
+        title={`Drag to place the ${label} anywhere on the border · Double-click for automatic`}
+        aria-label={`Move connection ${label}`}
+        onPointerDown={(event) => handleAnchorDragStart(end, event)}
+        onDoubleClick={(event) => {
+          event.stopPropagation();
+          useGraphStore
+            .getState()
+            .updateEdge(id, end === 'source' ? { sourceAnchor: null } : { targetAnchor: null });
+        }}
+      />
+    );
+  }
+
   return (
     <>
       <BaseEdge
@@ -152,11 +227,14 @@ function ConnectionEdgeLineComponent({
         interactionWidth={22}
         className={cn(connection.style === 'animated' && 'flowforge-edge-animated')}
         style={{
-          stroke: color,
+          stroke: broken ? '#dc2626' : color,
           strokeWidth: selected ? 3 : 2,
-          strokeDasharray: strokeDashFor(connection.style),
+          strokeDasharray: broken ? '3 6' : strokeDashFor(connection.style),
           opacity: dimmed ? 0.12 : 1,
-          transition: draggingPoint ? 'none' : 'opacity 200ms ease, stroke-width 150ms ease',
+          transition:
+            draggingPoint || draggingAnchor
+              ? 'none'
+              : 'opacity 200ms ease, stroke-width 150ms ease',
         }}
       />
       <EdgeLabelRenderer>
@@ -230,6 +308,8 @@ function ConnectionEdgeLineComponent({
             )
           )}
         </div>
+        {!readOnly && selected && renderAnchorHandle('source')}
+        {!readOnly && selected && renderAnchorHandle('target')}
       </EdgeLabelRenderer>
     </>
   );

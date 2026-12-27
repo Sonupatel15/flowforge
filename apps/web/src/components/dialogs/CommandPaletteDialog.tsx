@@ -7,6 +7,7 @@ import {
   Download,
   FileCode2,
   History,
+  ListTree,
   Maximize,
   Moon,
   PenTool,
@@ -149,7 +150,7 @@ function CommandPaletteBody({
             },
             {
               id: 'act-infra-import',
-              label: 'Import Docker Compose / OpenAPI…',
+              label: 'Import infrastructure code (Compose, K8s, Terraform, CloudFormation, OpenAPI, C4)…',
               hint: 'Infra → Diagram',
               group: 'Action' as const,
               icon: <Boxes className="size-4" />,
@@ -237,6 +238,17 @@ function CommandPaletteBody({
         group: 'Action',
         icon: <Maximize className="size-4" />,
         run: () => getViewCommands().fitView(),
+      },
+      {
+        id: 'act-outline',
+        label: 'Show / hide outline (tree view)',
+        hint: 'Alt+O',
+        group: 'Action',
+        icon: <ListTree className="size-4" />,
+        run: () => {
+          const ui = useUiStore.getState();
+          ui.setOutlineOpen(!ui.outlineOpen);
+        },
       },
       {
         id: 'act-theme',

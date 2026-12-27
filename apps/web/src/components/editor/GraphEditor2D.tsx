@@ -1,4 +1,4 @@
-import { resolveEdgeColor, resolveNodeColor } from '@flowforge/shared';
+import { NODE_SHAPE_META, resolveEdgeColor, resolveNodeColor } from '@flowforge/shared';
 import {
   applyNodeChanges,
   Background,
@@ -43,6 +43,7 @@ import {
   Radar,
   Scissors,
   SendToBack,
+  ServerCrash,
   SlidersHorizontal,
   Spline,
   Trash2,
@@ -63,7 +64,7 @@ import { toast } from 'sonner';
 import { STENCIL_DRAG_MIME } from '@/components/layout/ComponentLibraryPanel';
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
-import { useHighlight, useVisibleGraph } from '@/hooks/useDerivedGraph';
+import { useFailureImpact, useHighlight, useVisibleGraph } from '@/hooks/useDerivedGraph';
 import type { ResolvedTheme } from '@/hooks/useTheme';
 import {
   addImageNodeFromFile,
@@ -75,6 +76,7 @@ import {
   deleteSelection,
   distributeSelection,
   duplicateSelection,
+  fitSwimlanes,
   pasteSelection,
   runAutoLayout,
 } from '@/lib/actions';
@@ -82,7 +84,7 @@ import { downloadDataUrl } from '@/lib/download';
 import { isEdgeDimmed, isNodeDimmed } from '@/lib/highlight';
 import { DEFAULT_NODE_SIZE, type NodeSize } from '@/lib/layout';
 import { SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
-import { cn, modKeyLabel, slugify } from '@/lib/utils';
+import { cn, defaultZIndexForShape, modKeyLabel, slugify } from '@/lib/utils';
 import { type PngExportOptions, registerViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { isDrawingCanvasTool, useUiStore } from '@/store/uiStore';
@@ -239,6 +241,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   const boardName = useGraphStore((state) => state.boardName);
   const selection = useGraphStore((state) => state.selection);
   const highlight = useHighlight();
+  const failureImpact = useFailureImpact();
   const isPresenting = useUiStore((state) => state.presentation !== null);
   const canvasTool = useUiStore((state) => state.canvasTool);
   const connectSourceId = useUiStore((state) => state.connectSourceId);
@@ -298,7 +301,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         id: role.id,
         type: 'role',
         position: role.position,
-        zIndex: role.zIndex ?? (role.shape === 'frame' ? -10 : 0),
+        zIndex: role.zIndex ?? defaultZIndexForShape(role.shape),
         // Keep React Flow's measurements so nodes stay visible between rebuilds.
         measured: previousById.get(role.id)?.measured,
         selected: selectedIds.has(role.id),
@@ -308,6 +311,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
           dimmed: isNodeDimmed(highlight, role.id),
           readOnly,
           isConnectSource: isConnectTool && connectSourceId === role.id,
+          failureState: failureImpact?.states.get(role.id) ?? null,
         },
       }));
     },
@@ -320,6 +324,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       isConnectTool,
       isLaserTool,
       connectSourceId,
+      failureImpact,
     ],
   );
 
@@ -351,10 +356,11 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         connection: effectiveConnection,
         dimmed: isEdgeDimmed(highlight, connection.id),
         readOnly,
+        broken: failureImpact?.brokenEdgeIds.includes(connection.id) ?? false,
       },
     };
     });
-  }, [visibleEdges, selection.edgeIds, highlight, readOnly, trafficSimulation]);
+  }, [visibleEdges, selection.edgeIds, highlight, readOnly, trafficSimulation, failureImpact]);
 
   /* ---------- View commands for toolbar, search, presentation and export ---------- */
 
@@ -469,9 +475,11 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       const allNodes = useGraphStore.getState().nodes;
       const childMap = new Map<string, { id: string; x: number; y: number }>();
 
-      if (role.shape === 'frame') {
-        const fw = node.measured?.width ?? role.width ?? 460;
-        const fh = node.measured?.height ?? role.height ?? 320;
+      // Frames and swimlanes carry the nodes whose top-left corner lies inside them.
+      if (role.shape === 'frame' || role.shape === 'lane') {
+        const fallback = NODE_SHAPE_META[role.shape];
+        const fw = node.measured?.width ?? role.width ?? fallback.defaultWidth;
+        const fh = node.measured?.height ?? role.height ?? fallback.defaultHeight;
         for (const n of allNodes) {
           if (
             n.id !== role.id &&
@@ -584,6 +592,8 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       frameDragStartRef.current = null;
 
       useGraphStore.getState().moveNodes(positions);
+      // A node dropped into a lane makes the lane grow; stacked lanes realign.
+      fitSwimlanes();
     },
     [],
   );
@@ -829,6 +839,13 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
             label: 'What reaches this node?',
             icon: Radar,
             onSelect: () => ui.setFocus({ mode: 'upstream', nodeId: target.id }),
+          },
+          {
+            label: ui.failedNodeIds.includes(target.id)
+              ? 'Bring back up (what-if)'
+              : 'Simulate failure (what-if)',
+            icon: ServerCrash,
+            onSelect: () => ui.toggleFailedNode(target.id),
           },
         ];
         if (readOnly) {

@@ -66,6 +66,7 @@ export const NODE_SHAPE_META: Record<NodeShape, ShapeMeta> = {
   image: { label: 'Image', defaultWidth: 280, defaultHeight: 200 },
   code: { label: 'Code Block', defaultWidth: 300, defaultHeight: 180 },
   table: { label: 'DB Table (ER)', defaultWidth: 250, defaultHeight: 190 },
+  lane: { label: 'Swimlane', defaultWidth: 1200, defaultHeight: 220 },
 };
 
 export const DEFAULT_NODE_ICON = 'Circle';

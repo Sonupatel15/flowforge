@@ -26,15 +26,22 @@ export function filterGraph(
   edges: ConnectionEdge[],
   hiddenCategories: NodeCategory[],
   hiddenEdgeTypes: EdgeType[],
+  hiddenCustomTypes: string[] = [],
 ): VisibleGraph {
-  if (hiddenCategories.length === 0 && hiddenEdgeTypes.length === 0) {
+  if (hiddenCategories.length === 0 && hiddenEdgeTypes.length === 0 && hiddenCustomTypes.length === 0) {
     return { nodes, edges };
   }
-  const visibleNodes = nodes.filter((node) => !hiddenCategories.includes(node.category));
+  const hiddenCustom = new Set(hiddenCustomTypes);
+  const visibleNodes = nodes.filter(
+    (node) =>
+      !hiddenCategories.includes(node.category) &&
+      !(node.customType && hiddenCustom.has(`n:${node.customType}`)),
+  );
   const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
   const visibleEdges = edges.filter(
     (edge) =>
       !hiddenEdgeTypes.includes(edge.type) &&
+      !(edge.customType && hiddenCustom.has(`e:${edge.customType}`)) &&
       visibleNodeIds.has(edge.source) &&
       visibleNodeIds.has(edge.target),
   );

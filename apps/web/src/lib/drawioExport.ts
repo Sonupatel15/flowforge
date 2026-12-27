@@ -38,6 +38,8 @@ function drawioStyleFor(node: RoleNode, color: string): string {
       return `shape=note;size=18;${base}`;
     case 'text':
       return `text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;`;
+    case 'lane':
+      return `swimlane;horizontal=0;startSize=40;${base}`;
     case 'frame':
       return `rounded=1;arcSize=6;dashed=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=6;${base}`;
     default:

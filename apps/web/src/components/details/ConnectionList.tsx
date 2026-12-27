@@ -1,7 +1,17 @@
-import { type ConnectionEdge, EDGE_TYPE_META, type RoleNode } from '@flowforge/shared';
+import { type ConnectionEdge, resolveEdgeColor, type RoleNode } from '@flowforge/shared';
 import { ArrowLeft, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 import { revealEdge, revealNode } from '@/lib/actions';
+import { edgeTypeLabel } from '@/lib/customTypes';
+import { useGraphStore } from '@/store/graphStore';
+
+function anchorText(edge: ConnectionEdge): string {
+  const parts = [
+    edge.sourceAnchor ? `starts ${edge.sourceAnchor.side}` : '',
+    edge.targetAnchor ? `lands ${edge.targetAnchor.side}` : '',
+  ].filter(Boolean);
+  return parts.length > 0 ? ` · ${parts.join(', ')}` : '';
+}
 
 interface ConnectionListProps {
   title: string;
@@ -17,6 +27,7 @@ export function ConnectionList({
   nodesById,
   otherEnd,
 }: ConnectionListProps): React.JSX.Element {
+  const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   return (
     <section className="space-y-2" aria-label={title}>
       <h4 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -27,7 +38,7 @@ export function ConnectionList({
         {edges.map((edge) => {
           const otherId = otherEnd === 'source' ? edge.source : edge.target;
           const other = nodesById.get(otherId);
-          const color = EDGE_TYPE_META[edge.type].color;
+          const color = resolveEdgeColor(edge.type, edge.color);
           let DirectionIcon = otherEnd === 'source' ? ArrowLeft : ArrowRight;
           if (edge.direction === 'two-way') {
             DirectionIcon = ArrowLeftRight;
@@ -52,8 +63,9 @@ export function ConnectionList({
                     {edge.label || 'Unnamed connection'}
                   </span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {EDGE_TYPE_META[edge.type].label}
+                    {edgeTypeLabel(edge, customEdgeTypes)}
                     {edge.whatFlows ? ` · ${edge.whatFlows}` : ''}
+                    {anchorText(edge)}
                   </span>
                 </span>
                 <DirectionIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />

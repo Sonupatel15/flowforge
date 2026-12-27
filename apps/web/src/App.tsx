@@ -8,11 +8,14 @@ import { DetailsPanel } from '@/components/details/DetailsPanel';
 import { ArchitectureLintDialog } from '@/components/dialogs/ArchitectureLintDialog';
 import { CommandPaletteDialog } from '@/components/dialogs/CommandPaletteDialog';
 import { CreateRoleDialog } from '@/components/dialogs/CreateRoleDialog';
+import { CustomTypesDialog } from '@/components/dialogs/CustomTypesDialog';
 import { ExportDialog } from '@/components/dialogs/ExportDialog';
 import { FlowAnalysisDialog } from '@/components/dialogs/FlowAnalysisDialog';
 import { GuideDialog } from '@/components/dialogs/GuideDialog';
 import { HelpDialog } from '@/components/dialogs/HelpDialog';
+import { ImportPreviewDialog } from '@/components/dialogs/ImportPreviewDialog';
 import { InfraImportDialog } from '@/components/dialogs/InfraImportDialog';
+import { JsonImportDialog } from '@/components/dialogs/JsonImportDialog';
 import { MermaidImportDialog } from '@/components/dialogs/MermaidImportDialog';
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
 import { VersionHistoryDialog } from '@/components/dialogs/VersionHistoryDialog';
@@ -20,8 +23,10 @@ import { GraphEditor2D } from '@/components/editor/GraphEditor2D';
 import { ComponentLibraryPanel } from '@/components/layout/ComponentLibraryPanel';
 import { FocusBanner } from '@/components/layout/FocusBanner';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
+import { OutlinePanel } from '@/components/layout/OutlinePanel';
 import { SheetTabBar } from '@/components/layout/SheetTabBar';
 import { TopBar } from '@/components/layout/TopBar';
+import { WhatIfPanel } from '@/components/layout/WhatIfPanel';
 import { PresentationOverlay } from '@/components/present/PresentationOverlay';
 import { StoryEditorDialog } from '@/components/present/StoryEditorDialog';
 import { Button } from '@/components/ui/button';
@@ -160,6 +165,9 @@ export function App(): React.JSX.Element {
                 </div>
               )}
               {session.status === 'ready' && <FocusBanner />}
+              {session.status === 'ready' && <WhatIfPanel />}
+              {session.status === 'ready' && <OutlinePanel />}
+              <div id="flowforge-announcer" aria-live="polite" className="sr-only" />
               {session.status === 'ready' && <PresentationOverlay />}
             </main>
             {showChrome && session.status === 'ready' && <DetailsPanel readOnly={readOnly} />}
@@ -167,14 +175,17 @@ export function App(): React.JSX.Element {
           {showChrome && <SheetTabBar readOnly={readOnly} />}
         </div>
         <HelpDialog />
-        <GuideDialog />
+        <GuideDialog readOnly={readOnly} />
         <FlowAnalysisDialog />
-        <ArchitectureLintDialog />
+        <ArchitectureLintDialog readOnly={readOnly} />
         <ExportDialog />
         <CommandPaletteDialog readOnly={readOnly} />
         {!readOnly && <VersionHistoryDialog />}
         {!readOnly && <InfraImportDialog />}
         {!readOnly && <MermaidImportDialog />}
+        {!readOnly && <JsonImportDialog />}
+        {!readOnly && <ImportPreviewDialog />}
+        {!readOnly && <CustomTypesDialog />}
         {!readOnly && <CreateRoleDialog />}
         {!readOnly && <StoryEditorDialog />}
         <NamePromptDialog open={namePromptOpen} onOpenChange={setNamePromptOpen} />

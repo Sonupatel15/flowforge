@@ -210,4 +210,105 @@ describe('nodes and edges API', () => {
     const afterDelete = (await request(app).get(`/api/boards/${board.id}`)).body as Board;
     expect(afterDelete.comments).toHaveLength(0);
   });
+
+  it('keeps every sheet, node and edge field in server mode (parity with browser mode)', async () => {
+    const created = (
+      await request(app)
+        .post('/api/boards')
+        .send({
+          name: 'Parity',
+          tabColor: '#10b981',
+          folder: 'Arch',
+          freehandStrokes: [{ id: 's', color: '#ef4444', width: 3, points: [[0, 0], [5, 5]] }],
+          customNodeTypes: [{ id: 'dw', label: 'Data Warehouse', color: '#123456', baseCategory: 'database' }],
+          customEdgeTypes: [{ id: 'wh', label: 'Webhook', color: '#654321', baseType: 'http' }],
+          healthRules: [{ id: 'r1', name: 'DB replicas', kind: 'min-replicas', value: 2, categories: ['database'] }],
+          nodes: [
+            {
+              id: 'a',
+              title: 'Lane A',
+              shape: 'lane',
+              width: 900,
+              height: 200,
+              zIndex: -20,
+            },
+            {
+              id: 'b',
+              title: 'Warehouse',
+              shape: 'cylinder',
+              category: 'database',
+              customType: 'dw',
+              sysMeta: { qps: '1k', latencyMs: 9, storage: '', replicas: 2, sla: '', costMonthly: 420 },
+              tableColumns: [{ name: 'id', type: 'uuid', pk: true, fk: false }],
+              position: { x: 10, y: 20 },
+            },
+          ],
+          edges: [
+            {
+              id: 'e',
+              source: 'a',
+              target: 'b',
+              customType: 'wh',
+              sourceAnchor: { side: 'right', offset: 0.25 },
+              targetAnchor: { side: 'left', offset: 0.5 },
+            },
+          ],
+          comments: [
+            {
+              id: 'c',
+              targetType: 'node',
+              targetId: 'b',
+              author: 'Rev',
+              text: 'Check retention',
+              resolved: false,
+              createdAt: '2026-01-01T00:00:00.000Z',
+            },
+          ],
+        })
+        .expect(201)
+    ).body as Board;
+
+    const board = (await request(app).get(`/api/boards/${created.id}`).expect(200)).body as Board;
+    expect(board).toMatchObject({ tabColor: '#10b981', folder: 'Arch' });
+    expect(board.freehandStrokes).toHaveLength(1);
+    expect(board.customNodeTypes?.[0].label).toBe('Data Warehouse');
+    expect(board.customEdgeTypes?.[0].baseType).toBe('http');
+    expect(board.healthRules?.[0]).toMatchObject({ kind: 'min-replicas', value: 2 });
+
+    const lane = board.nodes.find((node) => node.title === 'Lane A') as RoleNode;
+    const warehouse = board.nodes.find((node) => node.title === 'Warehouse') as RoleNode;
+    expect(lane).toMatchObject({ shape: 'lane', width: 900, height: 200, zIndex: -20 });
+    expect(warehouse).toMatchObject({ shape: 'cylinder', customType: 'dw' });
+    expect(warehouse.sysMeta?.costMonthly).toBe(420);
+    expect(warehouse.tableColumns).toHaveLength(1);
+    expect(board.edges[0]).toMatchObject({
+      customType: 'wh',
+      sourceAnchor: { side: 'right', offset: 0.25 },
+      targetAnchor: { side: 'left', offset: 0.5 },
+    });
+    expect(board.comments).toHaveLength(1);
+    expect(board.comments[0].targetId).toBe(warehouse.id);
+
+    const updated = (
+      await request(app)
+        .put(`/api/boards/${board.id}`)
+        .send({ tabColor: null, folder: 'Other', healthRules: [] })
+        .expect(200)
+    ).body as Board;
+    expect(updated).toMatchObject({ tabColor: null, folder: 'Other', healthRules: [] });
+    expect(updated.customNodeTypes).toHaveLength(1);
+
+    const summary = ((await request(app).get('/api/boards')).body as BoardSummary[]).find(
+      (item) => item.id === board.id,
+    );
+    expect(summary?.folder).toBe('Other');
+
+    const node = (
+      await request(app)
+        .patch(`/api/nodes/${warehouse.id}`)
+        .send({ shape: 'hexagon', opacity: 60 })
+        .expect(200)
+    ).body as RoleNode;
+    expect(node).toMatchObject({ shape: 'hexagon', opacity: 60, customType: 'dw' });
+  });
 });

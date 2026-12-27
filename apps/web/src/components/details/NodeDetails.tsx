@@ -37,6 +37,7 @@ import {
   Plus,
   Radar,
   SendToBack,
+  ServerCrash,
   Trash2,
   Unlock,
 } from 'lucide-react';
@@ -49,10 +50,12 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { deleteSelection, duplicateSelection, revealEdge } from '@/lib/actions';
+import { deleteSelection, duplicateSelection, fitSwimlanes, revealEdge } from '@/lib/actions';
+import { CUSTOM_TYPE_OPTION_PREFIX, nodePatchForType } from '@/lib/customTypes';
 import { edgePayloadText } from '@/lib/flowAnalysis';
 import { resizeLogoToDataUrl } from '@/lib/imageUtils';
-import { cn, formatRelativeTime } from '@/lib/utils';
+import { laneForNode } from '@/lib/swimlanes';
+import { cn, defaultZIndexForShape, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
@@ -436,10 +439,12 @@ function InlineRoleLinkRow({
 export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Element {
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
+  const customNodeTypes = useGraphStore((state) => state.customNodeTypes);
   const focus = useUiStore((state) => state.focus);
   const color = resolveNodeColor(role.category, role.color);
 
   const nodesById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
+  const lane = useMemo(() => laneForNode(role, nodes), [role, nodes]);
   const incoming = edges.filter((edge) => edge.target === role.id);
   const outgoing = edges.filter((edge) => edge.source === role.id);
   const existingOutgoingTargets = useMemo(
@@ -471,6 +476,7 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
       storage: role.sysMeta?.storage ?? '',
       replicas: role.sysMeta?.replicas ?? null,
       sla: role.sysMeta?.sla ?? '',
+      costMonthly: role.sysMeta?.costMonthly ?? null,
     };
     update({ sysMeta: { ...current, ...patch } }, 'sysMeta');
   }
@@ -481,6 +487,7 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
   }
 
   const isFocusActive = focus?.nodeId === role.id && focus.mode === 'neighbors';
+  const isFailed = useUiStore((state) => state.failedNodeIds.includes(role.id));
   const isUpstreamActive = focus?.nodeId === role.id && focus.mode === 'upstream';
 
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -564,6 +571,16 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
             >
               <Radar /> Upstream
             </Button>
+            <Tooltip content="What-if: mark this component as down and see what breaks">
+              <Button
+                variant={isFailed ? 'destructive' : 'outline'}
+                size="sm"
+                onClick={() => useUiStore.getState().toggleFailedNode(role.id)}
+                aria-pressed={isFailed}
+              >
+                <ServerCrash /> {isFailed ? 'Down' : 'Fail'}
+              </Button>
+            </Tooltip>
             {!readOnly && (
               <>
                 <Tooltip content="Duplicate (Ctrl+D)">
@@ -605,6 +622,21 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
         </TabsList>
 
         <TabsContent value="overview" className="space-y-4">
+          {lane ? (
+            <div className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-xs text-muted-foreground">
+              Swimlane / actor: <span className="font-medium text-foreground">{lane.title}</span>
+            </div>
+          ) : null}
+          {role.shape === 'lane' && !readOnly ? (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full text-xs"
+              onClick={() => fitSwimlanes({ shrink: true })}
+            >
+              Fit lanes to their contents
+            </Button>
+          ) : null}
           <Field id="node-one-liner" label="One-liner" hint="A simple, one-sentence definition.">
             <Input
               id="node-one-liner"
@@ -642,15 +674,45 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
             <Field id="node-category" label="Category">
               <NativeSelect
                 id="node-category"
-                value={role.category}
+                value={
+                  role.customType && customNodeTypes.some((type) => type.id === role.customType)
+                    ? `${CUSTOM_TYPE_OPTION_PREFIX}${role.customType}`
+                    : role.category
+                }
                 disabled={readOnly}
-                onChange={(event) => update({ category: event.target.value as NodeCategory })}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === '__manage') {
+                    useUiStore.getState().setCustomTypesOpen(true);
+                    return;
+                  }
+                  if (value.startsWith(CUSTOM_TYPE_OPTION_PREFIX)) {
+                    const type = customNodeTypes.find(
+                      (candidate) => `${CUSTOM_TYPE_OPTION_PREFIX}${candidate.id}` === value,
+                    );
+                    if (type) update(nodePatchForType(type));
+                    return;
+                  }
+                  update({ category: value as NodeCategory, customType: null });
+                }}
               >
-                {NODE_CATEGORIES.map((category) => (
-                  <option key={category} value={category}>
-                    {CATEGORY_META[category].label}
-                  </option>
-                ))}
+                <optgroup label="Built-in">
+                  {NODE_CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {CATEGORY_META[category].label}
+                    </option>
+                  ))}
+                </optgroup>
+                {customNodeTypes.length > 0 && (
+                  <optgroup label="This sheet's custom types">
+                    {customNodeTypes.map((type) => (
+                      <option key={type.id} value={`${CUSTOM_TYPE_OPTION_PREFIX}${type.id}`}>
+                        {type.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value="__manage">＋ New / manage custom types…</option>
               </NativeSelect>
             </Field>
             <Field id="node-icon" label="Logo / Icon">
@@ -733,10 +795,15 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
                       width: meta.defaultWidth,
                       height: nextShape === 'card' ? null : meta.defaultHeight,
                     };
-                    if (nextShape === 'frame') {
-                      patch.zIndex = -10;
-                    } else if (role.shape === 'frame' && role.zIndex === -10) {
-                      // Frames sit behind other roles; restore normal stacking when leaving frame.
+                    const nextZ = defaultZIndexForShape(nextShape);
+                    if (nextZ !== 0) {
+                      patch.zIndex = nextZ;
+                    } else if (
+                      role.zIndex !== undefined &&
+                      role.zIndex !== 0 &&
+                      role.zIndex === defaultZIndexForShape(role.shape)
+                    ) {
+                      // Frames and lanes sit behind other roles; restore normal stacking when leaving them.
                       patch.zIndex = 0;
                     }
                     update(patch);
@@ -956,6 +1023,23 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
                   placeholder="e.g. 2 TB"
                   className="h-7 text-xs"
                   onChange={(e) => updateSysMeta({ storage: e.target.value })}
+                />
+              </Field>
+              <Field id="node-cost" label="Cost (USD / month)">
+                <Input
+                  id="node-cost"
+                  type="number"
+                  min={0}
+                  max={100000000}
+                  value={role.sysMeta?.costMonthly ?? ''}
+                  disabled={readOnly}
+                  placeholder="e.g. 450"
+                  className="h-7 text-xs"
+                  onChange={(e) =>
+                    updateSysMeta({
+                      costMonthly: parseBoundedNumber(e.target.value, 0, 100000000, false),
+                    })
+                  }
                 />
               </Field>
             </div>

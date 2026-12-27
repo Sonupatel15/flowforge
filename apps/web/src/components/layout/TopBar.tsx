@@ -2,6 +2,7 @@ import {
   BookOpen,
   Box,
   ChevronDown,
+  ClipboardPaste,
   Command,
   Download,
   Eye,
@@ -260,6 +261,11 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
               <Upload /> Import (.flowforge.json / .excalidraw / .drawio / .mmd)…
             </DropdownMenuItem>
           )}
+          {!readOnly && (
+            <DropdownMenuItem onSelect={() => useUiStore.getState().setJsonImportOpen(true)}>
+              <ClipboardPaste /> Paste JSON / AI agent reply…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => void copyShareLink()}>
             <Link /> Copy shareable link
@@ -269,7 +275,7 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/json,.json,.excalidraw,.drawio,.xml,.mmd,.mermaid"
+        accept="application/json,.json,.excalidraw,.drawio,.xml,.mmd,.mermaid,.tf,.puml,.plantuml,.iuml,.dsl"
         className="hidden"
         aria-hidden
         onChange={(event) => {

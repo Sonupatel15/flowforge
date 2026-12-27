@@ -1,4 +1,6 @@
 import {
+  ANCHOR_SIDES,
+  type AnchorSide,
   type ConnectionEdge,
   EDGE_DIRECTIONS,
   EDGE_STYLES,
@@ -17,8 +19,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
 import { deleteSelection, revealNode } from '@/lib/actions';
+import { CUSTOM_TYPE_OPTION_PREFIX, edgePatchForType } from '@/lib/customTypes';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
+import { useUiStore } from '@/store/uiStore';
 
 import { EdgeColorPicker } from './AppearancePicker';
 import { CommentSection } from './CommentSection';
@@ -68,8 +72,67 @@ function Segmented<T extends string>({
   );
 }
 
+function AnchorPicker({
+  id,
+  label,
+  nodeTitle,
+  anchor,
+  readOnly,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  nodeTitle: string;
+  anchor: ConnectionEdge['sourceAnchor'];
+  readOnly: boolean;
+  onChange: (anchor: ConnectionEdge['sourceAnchor']) => void;
+}): React.JSX.Element {
+  const alongLabel =
+    anchor?.side === 'left' || anchor?.side === 'right' ? 'top → bottom' : 'left → right';
+  return (
+    <Field id={id} label={`${label} (${nodeTitle})`}>
+      <div className="space-y-1.5">
+        <NativeSelect
+          id={id}
+          value={anchor?.side ?? ''}
+          disabled={readOnly}
+          className="h-8 text-xs"
+          onChange={(event) => {
+            const side = event.target.value as AnchorSide | '';
+            onChange(side ? { side, offset: anchor?.offset ?? 0.5 } : null);
+          }}
+        >
+          <option value="">Automatic (shortest route)</option>
+          {ANCHOR_SIDES.map((side) => (
+            <option key={side} value={side}>
+              {side[0].toUpperCase() + side.slice(1)} side
+            </option>
+          ))}
+        </NativeSelect>
+        {anchor && (
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            aria-label={`${label} position along the ${anchor.side} side (${alongLabel})`}
+            title={`Position along the side (${alongLabel})`}
+            value={Math.round(anchor.offset * 100)}
+            disabled={readOnly}
+            className="w-full accent-primary"
+            onChange={(event) =>
+              onChange({ side: anchor.side, offset: Number(event.target.value) / 100 })
+            }
+          />
+        )}
+      </div>
+    </Field>
+  );
+}
+
 export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.JSX.Element {
   const nodes = useGraphStore((state) => state.nodes);
+  const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   const source = nodes.find((node) => node.id === connection.source);
   const target = nodes.find((node) => node.id === connection.target);
   const color = resolveEdgeColor(connection.type, connection.color);
@@ -91,7 +154,13 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
       toast.info('A connection already exists in the opposite direction.');
       return;
     }
-    update({ source: connection.target, target: connection.source });
+    // Anchors belong to their node, so they swap along with the ends.
+    update({
+      source: connection.target,
+      target: connection.source,
+      sourceAnchor: connection.targetAnchor ?? null,
+      targetAnchor: connection.sourceAnchor ?? null,
+    });
   }
 
   return (
@@ -232,15 +301,46 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
           >
             <NativeSelect
               id="edge-type"
-              value={connection.type}
+              value={
+                connection.customType &&
+                customEdgeTypes.some((type) => type.id === connection.customType)
+                  ? `${CUSTOM_TYPE_OPTION_PREFIX}${connection.customType}`
+                  : connection.type
+              }
               disabled={readOnly}
-              onChange={(event) => update({ type: event.target.value as EdgeType })}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value === '__manage') {
+                  useUiStore.getState().setCustomTypesOpen(true);
+                  return;
+                }
+                if (value.startsWith(CUSTOM_TYPE_OPTION_PREFIX)) {
+                  const type = customEdgeTypes.find(
+                    (candidate) => `${CUSTOM_TYPE_OPTION_PREFIX}${candidate.id}` === value,
+                  );
+                  if (type) update(edgePatchForType(type));
+                  return;
+                }
+                update({ type: value as EdgeType, customType: null });
+              }}
             >
-              {EDGE_TYPES.map((edgeType) => (
-                <option key={edgeType} value={edgeType}>
-                  {EDGE_TYPE_META[edgeType].label}
-                </option>
-              ))}
+              <optgroup label="Built-in">
+                {EDGE_TYPES.map((edgeType) => (
+                  <option key={edgeType} value={edgeType}>
+                    {EDGE_TYPE_META[edgeType].label}
+                  </option>
+                ))}
+              </optgroup>
+              {customEdgeTypes.length > 0 && (
+                <optgroup label="This sheet's custom types">
+                  {customEdgeTypes.map((type) => (
+                    <option key={type.id} value={`${CUSTOM_TYPE_OPTION_PREFIX}${type.id}`}>
+                      {type.label} ({EDGE_TYPE_META[type.baseType].label})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <option value="__manage">＋ New / manage custom types…</option>
             </NativeSelect>
           </Field>
           <Field
@@ -285,6 +385,24 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
                 onChange={(style) => update({ style })}
               />
             </Field>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <AnchorPicker
+              id="edge-source-anchor"
+              label="Starts from"
+              nodeTitle={source?.title ?? 'source'}
+              anchor={connection.sourceAnchor ?? null}
+              readOnly={readOnly}
+              onChange={(sourceAnchor) => update({ sourceAnchor }, 'sourceAnchor')}
+            />
+            <AnchorPicker
+              id="edge-target-anchor"
+              label="Arrow lands on"
+              nodeTitle={target?.title ?? 'target'}
+              anchor={connection.targetAnchor ?? null}
+              readOnly={readOnly}
+              onChange={(targetAnchor) => update({ targetAnchor }, 'targetAnchor')}
+            />
           </div>
           {!readOnly && connection.controlPoint && (
             <Button

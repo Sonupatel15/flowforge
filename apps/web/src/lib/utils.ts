@@ -82,3 +82,10 @@ export function nextSheetName(existingNames: Iterable<string>): string {
   }
   return `Sheet ${index}`;
 }
+
+/** Containers sit behind their contents: swimlanes at the very back, then frames. */
+export function defaultZIndexForShape(shape: string): number {
+  if (shape === 'lane') return -20;
+  if (shape === 'frame') return -10;
+  return 0;
+}

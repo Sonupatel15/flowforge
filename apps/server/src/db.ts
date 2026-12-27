@@ -81,5 +81,10 @@ export function openDatabase(dbPath: string): SqliteDatabase {
   ensureColumn(db, 'edges', 'color', 'TEXT');
   ensureColumn(db, 'edges', 'control_x', 'REAL');
   ensureColumn(db, 'edges', 'control_y', 'REAL');
+  // JSON blobs for every field without its own column (shape, styling, capacity, anchors,
+  // sheet settings…), so server mode keeps exactly what browser mode keeps.
+  ensureColumn(db, 'boards', 'meta', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'nodes', 'props', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'edges', 'props', "TEXT NOT NULL DEFAULT '{}'");
   return db;
 }

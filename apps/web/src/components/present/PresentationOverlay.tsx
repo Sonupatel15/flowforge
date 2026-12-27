@@ -1,12 +1,17 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Box, ChevronLeft, ChevronRight, Square, X } from 'lucide-react';
+import { BookmarkPlus, Box, ChevronLeft, ChevronRight, Square, X } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useActivePresentation } from '@/hooks/useDerivedGraph';
-import { startCyclePreview, startPresentation, stopPresentation } from '@/lib/actions';
+import {
+  savePreviewAsStory,
+  startCyclePreview,
+  startPresentation,
+  stopPresentation,
+} from '@/lib/actions';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
 import { nodeIdsForStep } from '@/lib/highlight';
 import { cn } from '@/lib/utils';
@@ -205,6 +210,17 @@ export function PresentationOverlay(): React.JSX.Element | null {
               </button>
             ))}
           </div>
+          {presentation.story.id.startsWith('cycle:') && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full bg-card/90"
+              title="Save this generated flow as a story you can reorder and edit"
+              onClick={() => void savePreviewAsStory()}
+            >
+              <BookmarkPlus /> Save as story
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"

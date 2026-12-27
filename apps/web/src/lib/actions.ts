@@ -1,11 +1,35 @@
-import type { CreateCommentInput, Position, Story } from '@flowforge/shared';
+import type {
+  CreateBoardInput,
+  CreateCommentInput,
+  CustomEdgeType,
+  CustomNodeType,
+  HealthRule,
+  Position,
+  Story,
+} from '@flowforge/shared';
+import { NODE_SHAPE_META } from '@flowforge/shared';
 import { toast } from 'sonner';
 
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
+import {
+  AGENT_EXAMPLE_FILE_NAME,
+  AGENT_INSTRUCTIONS_FILE_BASENAME,
+  buildAgentExampleWorkbook,
+  buildAgentInstructionsMarkdown,
+} from './agentInstructions';
 import { api, isLocalStorageMode } from './api';
-import { buildBoardExport, buildWorkbookExport, parseImportFile } from './boardFile';
+import {
+  buildBoardExport,
+  buildWorkbookExport,
+  extractJsonText,
+  formatDanglingReferences,
+  hasDanglingReferences,
+  parseImportFile,
+  summarizeImport,
+} from './boardFile';
+import { mergeTypes, syncElementsToTypes } from './customTypes';
 import { downloadText, readFileAsText } from './download';
 import { buildDrawioExport } from './drawioExport';
 import { buildExcalidrawExport } from './excalidrawInterop';
@@ -15,7 +39,10 @@ import {
   formatAnalysisMarkdown,
   type PreviewCyclePreset,
 } from './flowAnalysis';
+import { parsePlantUml, parseStructurizr, parseTerraform } from './iacImport';
+import { buildImportJsonSchema, IMPORT_JSON_SCHEMA_FILE_NAME } from './importJsonSchema';
 import { parseDrawioXml } from './infraImport';
+import { type NavDirection, nearestNodeInDirection } from './keyboardNav';
 import {
   type AlignMode,
   computeAlignedPositions,
@@ -27,11 +54,20 @@ import {
 import { buildMermaidExport, parseMermaidFlowchart } from './mermaidInterop';
 import { buildBoardUrl, navigateHome, navigateToBoard } from './router';
 import { buildCompressedShareUrl } from './shareUrl';
+import {
+  defaultSizeOf,
+  fitLanes,
+  isLane,
+  laneForNode,
+  nextLanePlacement,
+  type SizeOf,
+} from './swimlanes';
 import type { ArchitectureTemplate, StencilItem } from './systemDesignLibrary';
-import { slugify } from './utils';
+import { createId, defaultZIndexForShape, slugify } from './utils';
 import { getViewCommands, type PngExportOptions } from './viewCommands';
 
 const LAYOUT_ANIMATION_MS = 500;
+const LANE_COLORS = ['#64748b', '#0ea5e9', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444'];
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
@@ -66,12 +102,62 @@ export function addStencilNode(
     inputs: stencil.inputs ?? [],
     outputs: stencil.outputs ?? [],
     tags: stencil.tags ?? [],
-    zIndex: stencil.shape === 'frame' ? -10 : 0,
+    zIndex: defaultZIndexForShape(stencil.shape),
     position,
     createdBy: userName,
   });
   if (node) {
     useUiStore.getState().setDetailsOpen(true);
+  }
+}
+
+/** Sizes as rendered in the 2D view, falling back to stored / default sizes. */
+/** Node sizes as rendered on the canvas, falling back to stored / default sizes. */
+export function renderedSizeOf(): SizeOf {
+  const sizes = getViewCommands().getNodeSizes();
+  return (node) => sizes.get(node.id) ?? defaultSizeOf(node);
+}
+
+/** Adds a swimlane: stacked under the existing lanes (same x and width) or at the view centre. */
+export function addSwimlane(): void {
+  const graph = useGraphStore.getState();
+  const { userName } = useUiStore.getState();
+  const laneCount = graph.nodes.filter(isLane).length;
+  const placement = nextLanePlacement(
+    graph.nodes,
+    getViewCommands().getNewNodePosition(),
+    renderedSizeOf(),
+  );
+  const node = graph.addNode({
+    title: `Actor ${laneCount + 1}`,
+    shape: 'lane',
+    category: 'custom',
+    icon: 'Users',
+    color: LANE_COLORS[laneCount % LANE_COLORS.length],
+    fillStyle: 'tinted',
+    width: placement.width,
+    height: NODE_SHAPE_META.lane.defaultHeight,
+    position: placement.position,
+    createdBy: userName,
+  });
+  if (node) {
+    useUiStore.getState().setDetailsOpen(true);
+  }
+}
+
+/**
+ * Grows swimlanes to fit their nodes and keeps stacked lanes aligned (shared width, touching,
+ * members shifting with their lane). With `shrink`, lanes are also trimmed to their contents.
+ */
+export function fitSwimlanes(options: { shrink?: boolean } = {}): void {
+  const graph = useGraphStore.getState();
+  if (!graph.nodes.some(isLane)) return;
+  const result = fitLanes(graph.nodes, renderedSizeOf(), options);
+  for (const [id, size] of Object.entries(result.sizes)) {
+    graph.updateNode(id, size, 'fit-lanes');
+  }
+  if (Object.keys(result.positions).length > 0) {
+    graph.moveNodes(result.positions);
   }
 }
 
@@ -247,6 +333,39 @@ export function revealNode(nodeId: string): void {
   useGraphStore.getState().selectNode(nodeId);
   useUiStore.getState().setDetailsOpen(true);
   getViewCommands().focusNodes([nodeId]);
+}
+
+const ANNOUNCER_ID = 'flowforge-announcer';
+
+/** Reads a short message to screen readers through the app's polite live region. */
+export function announce(message: string): void {
+  const region = document.getElementById(ANNOUNCER_ID);
+  if (region) {
+    region.textContent = message;
+  }
+}
+
+/** Keyboard navigation: selects the nearest node in a direction and brings it into view. */
+export function selectNodeInDirection(direction: NavDirection): void {
+  const { nodes, edges, selection, selectNode } = useGraphStore.getState();
+  const next = nearestNodeInDirection(
+    nodes,
+    selection.nodeIds[0] ?? null,
+    direction,
+    renderedSizeOf(),
+  );
+  if (!next) {
+    announce(`Nothing further ${direction}.`);
+    return;
+  }
+  selectNode(next.id);
+  getViewCommands().focusNodes([next.id]);
+  const outgoing = edges.filter((edge) => edge.source === next.id).length;
+  const incoming = edges.filter((edge) => edge.target === next.id).length;
+  const lane = laneForNode(next, nodes);
+  announce(
+    `${next.title}. ${next.oneLiner ? `${next.oneLiner}. ` : ''}${lane ? `In ${lane.title}. ` : ''}${incoming} incoming, ${outgoing} outgoing connections.`,
+  );
 }
 
 export function revealEdge(edgeId: string): void {
@@ -525,39 +644,127 @@ export async function importBoardFile(file: File): Promise<void> {
     const text = await readFileAsText(file);
     const lower = file.name.toLowerCase();
     if (lower.endsWith('.mmd') || lower.endsWith('.mermaid')) {
-      await importMermaidText(text, file.name.replace(/\.(mmd|mermaid)$/i, '') || 'Mermaid Diagram');
+      const name = file.name.replace(/\.(mmd|mermaid)$/i, '') || 'Mermaid Diagram';
+      openImportPreview([parseMermaidFlowchart(text, name)], file.name);
       return;
     }
     if (lower.endsWith('.drawio') || lower.endsWith('.xml')) {
-      const parsed = parseDrawioXml(text, file.name.replace(/\.(drawio|xml)$/i, '') || 'Draw.io Import');
-      const board = await api.createBoard(parsed);
-      navigateToBoard(board.id);
-      toast.success(`Imported Draw.io “${board.name}”`, {
-        description: `${board.nodes.length} nodes, ${board.edges.length} connections`,
-      });
+      const name = file.name.replace(/\.(drawio|xml)$/i, '') || 'Draw.io Import';
+      openImportPreview([parseDrawioXml(text, name)], file.name);
       return;
     }
-    const inputs = parseImportFile(text, file.name);
-    const existingNames = new Set((await api.listBoards()).map((board) => board.name));
-    let lastBoard = null;
-    for (const input of inputs) {
-      const name = existingNames.has(input.name) ? `${input.name} (imported)` : input.name;
-      existingNames.add(name);
-      lastBoard = await api.createBoard({ ...input, name });
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    if (lower.endsWith('.tf')) {
+      openImportPreview([parseTerraform(text, baseName || 'Terraform')], file.name);
+      return;
     }
-    if (lastBoard) {
-      navigateToBoard(lastBoard.id);
-      if (inputs.length === 1) {
-        toast.success(`Imported “${lastBoard.name}”`, {
-          description: `${lastBoard.nodes.length} nodes, ${lastBoard.edges.length} connections`,
-        });
-      } else {
-        toast.success(`Imported ${inputs.length} sheets from workbook`);
-      }
+    if (/\.(puml|plantuml|iuml)$/.test(lower)) {
+      openImportPreview([parsePlantUml(text, baseName || 'PlantUML')], file.name);
+      return;
     }
+    if (lower.endsWith('.dsl')) {
+      openImportPreview([parseStructurizr(text, baseName || 'Structurizr')], file.name);
+      return;
+    }
+    importBoardText(text, file.name);
   } catch (error) {
     toast.error('Import failed', { description: errorMessage(error) });
   }
+}
+
+/** Shows parsed sheets in the Import Preview; nothing is created until the user confirms. */
+export function openImportPreview(sheets: CreateBoardInput[], source: string): void {
+  if (sheets.length === 0) {
+    toast.info('Nothing to import.');
+    return;
+  }
+  useUiStore.getState().setPendingImport({ sheets, source });
+}
+
+/**
+ * Parses FlowForge sheet / workbook / Excalidraw JSON text and opens the Import Preview.
+ * Returns false (with an error toast) when the text cannot be parsed.
+ */
+export function importBoardText(text: string, filename: string): boolean {
+  try {
+    openImportPreview(parseImportFile(text, filename), filename);
+    return true;
+  } catch (error) {
+    toast.error('Import failed', { description: errorMessage(error) });
+    return false;
+  }
+}
+
+/** Creates the sheets waiting in the Import Preview and reports anything that was dropped. */
+export async function confirmPendingImport(): Promise<boolean> {
+  const pending = useUiStore.getState().pendingImport;
+  if (!pending) {
+    return false;
+  }
+  try {
+    const existingNames = (await api.listBoards()).map((board) => board.name);
+    const summaries = summarizeImport(pending.sheets, existingNames);
+    let lastBoard = null;
+    for (const [index, sheet] of pending.sheets.entries()) {
+      lastBoard = await api.createBoard({ ...sheet, name: summaries[index].finalName });
+    }
+    useUiStore.getState().setPendingImport(null);
+    if (lastBoard) {
+      navigateToBoard(lastBoard.id);
+    }
+    const problems = summaries.map((summary) => summary.report).filter(hasDanglingReferences);
+    const dropped = problems.reduce((sum, report) => sum + report.droppedEdges.length, 0);
+    const title =
+      pending.sheets.length === 1 && lastBoard
+        ? `Imported “${lastBoard.name}”`
+        : `Imported ${pending.sheets.length} sheets`;
+    const counts =
+      pending.sheets.length === 1 && lastBoard
+        ? `${lastBoard.nodes.length} nodes, ${lastBoard.edges.length} connections`
+        : '';
+    if (problems.length > 0) {
+      toast.warning(title, {
+        description: [
+          counts,
+          dropped > 0 ? `${dropped} connection${dropped === 1 ? '' : 's'} dropped (missing nodes):` : '',
+          formatDanglingReferences(problems),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        descriptionClassName: 'whitespace-pre-line',
+        duration: 20000,
+      });
+    } else {
+      toast.success(title, counts ? { description: counts } : undefined);
+    }
+    return true;
+  } catch (error) {
+    toast.error('Import failed', { description: errorMessage(error) });
+    return false;
+  }
+}
+
+/** Imports an AI agent's reply (or any pasted text) that contains a FlowForge JSON document. */
+export function importPastedJson(text: string): boolean {
+  let json: string;
+  try {
+    json = extractJsonText(text);
+  } catch (error) {
+    toast.error('Import failed', { description: errorMessage(error) });
+    return false;
+  }
+  return importBoardText(json, 'Pasted JSON');
+}
+
+export function downloadImportJsonSchema(): void {
+  downloadText(
+    JSON.stringify(buildImportJsonSchema(), null, 2),
+    IMPORT_JSON_SCHEMA_FILE_NAME,
+    'application/schema+json',
+  );
+  toast.success('Downloaded flowforge.schema.json', {
+    description: 'Validate agent-generated files against it before importing.',
+  });
 }
 
 export async function exportImage(
@@ -682,10 +889,18 @@ export async function copyShareLink(): Promise<void> {
   }
   let url: string;
   if (isLocalStorageMode()) {
+    const summary = (await api.listBoards()).find((board) => board.id === state.boardId);
     url = await buildCompressedShareUrl({
       name: state.boardName,
       description: state.boardDescription,
+      tabColor: summary?.tabColor ?? null,
+      folder: summary?.folder ?? null,
       stories: state.stories,
+      comments: state.comments,
+      freehandStrokes: state.freehandStrokes,
+      customNodeTypes: state.customNodeTypes,
+      customEdgeTypes: state.customEdgeTypes,
+      healthRules: state.healthRules,
       nodes: state.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
       edges: state.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
     });
@@ -702,6 +917,116 @@ export async function copyShareLink(): Promise<void> {
     );
   } catch {
     toast.info('Copy this share link', { description: url.slice(0, 120), duration: 10000 });
+  }
+}
+
+/* ---------- AI agent instructions (Platform Guide) ---------- */
+
+export function downloadAgentInstructions(extension: 'md' | 'txt'): void {
+  const mimeType = extension === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+  downloadText(buildAgentInstructionsMarkdown(), `${AGENT_INSTRUCTIONS_FILE_BASENAME}.${extension}`, mimeType);
+  toast.success('Downloaded AI agent instructions', {
+    description: 'Give it to your AI agent, then import the file it returns.',
+  });
+}
+
+export async function copyAgentInstructions(): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(buildAgentInstructionsMarkdown());
+    toast.success('AI agent instructions copied — paste them into your AI agent');
+  } catch (error) {
+    toast.error('Could not copy to clipboard — use Download instead', {
+      description: errorMessage(error),
+    });
+  }
+}
+
+export function downloadAgentExampleWorkbook(): void {
+  downloadText(
+    JSON.stringify(buildAgentExampleWorkbook(), null, 2),
+    AGENT_EXAMPLE_FILE_NAME,
+    'application/json',
+  );
+  toast.success('Downloaded example workbook', {
+    description: 'Import it via Export → Import to see every supported feature.',
+  });
+}
+
+/* ---------- Sheet custom types & health rules ---------- */
+
+/**
+ * Saves the sheet's custom node / connection types and re-applies them to the nodes and
+ * edges that use them (colour, icon, base category); elements of deleted types are detached.
+ */
+export async function saveCustomTypes(
+  nodeTypes: CustomNodeType[],
+  edgeTypes: CustomEdgeType[],
+): Promise<boolean> {
+  const state = useGraphStore.getState();
+  if (!state.boardId) return false;
+  try {
+    const board = await api.updateBoard(state.boardId, {
+      customNodeTypes: nodeTypes,
+      customEdgeTypes: edgeTypes,
+    });
+    const graph = useGraphStore.getState();
+    graph.setCustomTypes({
+      nodeTypes: board.customNodeTypes ?? nodeTypes,
+      edgeTypes: board.customEdgeTypes ?? edgeTypes,
+    });
+    const patches = syncElementsToTypes(graph.nodes, graph.edges, nodeTypes, edgeTypes);
+    for (const { id, patch } of patches.nodes) graph.updateNode(id, patch, 'custom-types');
+    for (const { id, patch } of patches.edges) graph.updateEdge(id, patch, 'custom-types');
+    return true;
+  } catch (error) {
+    toast.error('Could not save custom types', { description: errorMessage(error) });
+    return false;
+  }
+}
+
+/** Adds this sheet's custom types to every other sheet (existing ids there are kept). */
+export async function copyCustomTypesToAllSheets(): Promise<void> {
+  const { boardId, customNodeTypes, customEdgeTypes } = useGraphStore.getState();
+  if (!boardId) return;
+  try {
+    const boards = (await api.listFullBoards()).filter((board) => board.id !== boardId);
+    for (const board of boards) {
+      await api.updateBoard(board.id, {
+        customNodeTypes: mergeTypes(board.customNodeTypes ?? [], customNodeTypes),
+        customEdgeTypes: mergeTypes(board.customEdgeTypes ?? [], customEdgeTypes),
+      });
+    }
+    toast.success(`Custom types copied to ${boards.length} other sheet${boards.length === 1 ? '' : 's'}`);
+  } catch (error) {
+    toast.error('Could not copy custom types', { description: errorMessage(error) });
+  }
+}
+
+/** Merges another sheet's custom types into this sheet. */
+export async function importCustomTypesFromSheet(sourceBoardId: string): Promise<void> {
+  try {
+    const source = await api.getBoard(sourceBoardId);
+    const { customNodeTypes, customEdgeTypes } = useGraphStore.getState();
+    const ok = await saveCustomTypes(
+      mergeTypes(customNodeTypes, source.customNodeTypes ?? []),
+      mergeTypes(customEdgeTypes, source.customEdgeTypes ?? []),
+    );
+    if (ok) toast.success(`Added custom types from “${source.name}”`);
+  } catch (error) {
+    toast.error('Could not load custom types', { description: errorMessage(error) });
+  }
+}
+
+export async function saveHealthRules(rules: HealthRule[]): Promise<boolean> {
+  const { boardId } = useGraphStore.getState();
+  if (!boardId) return false;
+  try {
+    const board = await api.updateBoard(boardId, { healthRules: rules });
+    useGraphStore.getState().setHealthRules(board.healthRules ?? rules);
+    return true;
+  } catch (error) {
+    toast.error('Could not save health rules', { description: errorMessage(error) });
+    return false;
   }
 }
 
@@ -788,4 +1113,24 @@ export function stopPresentation(): void {
   if (document.fullscreenElement) {
     void document.exitFullscreen().catch(() => undefined);
   }
+}
+
+/** Saves the generated cycle preview being presented as a new, editable story and opens the editor. */
+export async function savePreviewAsStory(): Promise<boolean> {
+  const customStory = useUiStore.getState().presentation?.customStory;
+  if (!customStory) {
+    return false;
+  }
+  const { stories } = useGraphStore.getState();
+  const story: Story = {
+    id: createId(),
+    name: customStory.name.slice(0, 200),
+    steps: customStory.steps.map((step) => ({ ...step, id: createId() })),
+  };
+  const saved = await saveStories([...stories, story]);
+  if (saved) {
+    stopPresentation();
+    useUiStore.getState().setStoryEditorOpen(true);
+  }
+  return saved;
 }

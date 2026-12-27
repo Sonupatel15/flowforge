@@ -11,10 +11,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { revealNode } from '@/lib/actions';
+import { renderedSizeOf, revealNode } from '@/lib/actions';
 import { analyzeArchitecture, buildSequenceDiagram } from '@/lib/architectureLint';
+import { costBreakdown, formatCost, isContainer, nodeCost, sheetCostTotal } from '@/lib/cost';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
+
+import { HealthRulesEditor } from './HealthRulesEditor';
 
 type Severity = 'error' | 'warning' | 'info';
 
@@ -34,7 +37,7 @@ function SeverityIcon({ severity }: { severity: Severity }): React.JSX.Element {
   return <Info className="mt-0.5 size-4 shrink-0 text-sky-500" />;
 }
 
-export function ArchitectureLintDialog(): React.JSX.Element {
+export function ArchitectureLintDialog({ readOnly }: { readOnly: boolean }): React.JSX.Element {
   const open = useUiStore((state) => state.architectureLintOpen);
   const setOpen = useUiStore((state) => state.setArchitectureLintOpen);
 
@@ -51,19 +54,39 @@ export function ArchitectureLintDialog(): React.JSX.Element {
             critical-path latency, and sequence diagram export.
           </DialogDescription>
         </DialogHeader>
-        <ArchitectureLintBody onClose={() => setOpen(false)} />
+        <ArchitectureLintBody readOnly={readOnly} onClose={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
 }
 
 /** Mounted only while the dialog is open, so the analysis never runs on every edit in the background. */
-function ArchitectureLintBody({ onClose }: { onClose: () => void }): React.JSX.Element {
+function ArchitectureLintBody({
+  readOnly,
+  onClose,
+}: {
+  readOnly: boolean;
+  onClose: () => void;
+}): React.JSX.Element {
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
+  const healthRules = useGraphStore((state) => state.healthRules);
   const [copiedSeq, setCopiedSeq] = useState(false);
 
-  const report = useMemo(() => analyzeArchitecture(nodes, edges), [nodes, edges]);
+  const report = useMemo(
+    () => analyzeArchitecture(nodes, edges, healthRules),
+    [nodes, edges, healthRules],
+  );
+  const cost = useMemo(() => {
+    return {
+      total: sheetCostTotal(nodes),
+      rows: costBreakdown(nodes, renderedSizeOf()),
+      top: nodes
+        .filter((node) => !isContainer(node) && nodeCost(node) > 0)
+        .sort((a, b) => nodeCost(b) - nodeCost(a))
+        .slice(0, 8),
+    };
+  }, [nodes]);
   const sequenceCode = useMemo(() => buildSequenceDiagram(nodes, edges), [nodes, edges]);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
@@ -84,8 +107,14 @@ function ArchitectureLintBody({ onClose }: { onClose: () => void }): React.JSX.E
         <TabsTrigger value="health" className="flex-1">
           Health &amp; SPOF ({report.findings.length})
         </TabsTrigger>
+        <TabsTrigger value="rules" className="flex-1">
+          Rules ({healthRules.length})
+        </TabsTrigger>
+        <TabsTrigger value="cost" className="flex-1">
+          Cost
+        </TabsTrigger>
         <TabsTrigger value="sequence" className="flex-1">
-          Sequence Diagram (Mermaid)
+          Sequence (Mermaid)
         </TabsTrigger>
       </TabsList>
 
@@ -167,6 +196,61 @@ function ArchitectureLintBody({ onClose }: { onClose: () => void }): React.JSX.E
             ))
           )}
         </div>
+      </TabsContent>
+
+      <TabsContent value="rules" className="pt-2">
+        <HealthRulesEditor readOnly={readOnly} />
+      </TabsContent>
+
+      <TabsContent value="cost" className="space-y-3 pt-2">
+        <div className="rounded-xl border bg-muted/25 p-3.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Estimated sheet cost
+          </div>
+          <div className="mt-1 text-2xl font-bold">{formatCost(cost.total)}</div>
+          <p className="text-xs text-muted-foreground">
+            Sum of &quot;Cost (USD / month)&quot; on every component. Set it in a node&apos;s
+            Details → System Capacity.
+          </p>
+        </div>
+        {cost.rows.length > 0 && (
+          <section className="space-y-1.5" aria-label="Cost per frame and swimlane">
+            <h4 className="text-xs font-semibold">Per frame / swimlane</h4>
+            {cost.rows.map((row) => (
+              <button
+                key={row.container.id}
+                type="button"
+                className="flex w-full items-center justify-between rounded-md border bg-card px-2.5 py-1.5 text-xs hover:bg-accent"
+                onClick={() => {
+                  onClose();
+                  revealNode(row.container.id);
+                }}
+              >
+                <span className="truncate">
+                  {row.container.title}{' '}
+                  <span className="text-muted-foreground">({row.members} nodes)</span>
+                </span>
+                <span className="font-semibold">{formatCost(row.total)}</span>
+              </button>
+            ))}
+          </section>
+        )}
+        {cost.top.length > 0 ? (
+          <section className="space-y-1.5" aria-label="Most expensive components">
+            <h4 className="text-xs font-semibold">Most expensive components</h4>
+            {cost.top.map((node) => (
+              <div
+                key={node.id}
+                className="flex items-center justify-between rounded-md border bg-card px-2.5 py-1.5 text-xs"
+              >
+                <span className="truncate">{node.title}</span>
+                <span>{formatCost(nodeCost(node))}</span>
+              </div>
+            ))}
+          </section>
+        ) : (
+          <p className="text-xs italic text-muted-foreground">No costs entered yet.</p>
+        )}
       </TabsContent>
 
       <TabsContent value="sequence" className="space-y-3 pt-2">

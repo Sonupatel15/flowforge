@@ -1,5 +1,7 @@
 import type { ConnectionEdge, EdgeType, RoleNode, Story, StoryStep } from '@flowforge/shared';
 
+import { isLane, laneForNode } from './swimlanes';
+
 export type PreviewCyclePreset = 'complete' | 'bug' | 'feature' | 'revenue';
 
 export const PREVIEW_CYCLE_META: Record<
@@ -44,6 +46,9 @@ export function buildCyclePreviewStory(
     ? edges.filter((edge) => meta.edgeTypes?.includes(edge.type))
     : edges;
 
+  // Swimlanes are backgrounds, not steps; they label their members' captions instead.
+  const allNodes = nodes;
+  nodes = nodes.filter((node) => !isLane(node));
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const involvedNodeIds = new Set<string>();
   if (meta.edgeTypes) {
@@ -97,9 +102,12 @@ export function buildCyclePreviewStory(
   let stepCounter = 1;
 
   function addNodeStep(node: RoleNode): void {
-    const captionParts = [node.oneLiner, node.outcome ? `Value: ${node.outcome}` : ''].filter(
-      Boolean,
-    );
+    const lane = laneForNode(node, allNodes);
+    const captionParts = [
+      lane ? `Lane: ${lane.title}` : '',
+      node.oneLiner,
+      node.outcome ? `Value: ${node.outcome}` : '',
+    ].filter(Boolean);
     steps.push({
       id: `preview-step-${stepCounter++}`,
       targetType: 'node',

@@ -136,14 +136,14 @@ export function StoryEditorDialog(): React.JSX.Element {
     }));
   }
 
-  function generateFromCycle(): void {
+  function generateFromCycle(asNewStory = false): void {
     const generated = buildCyclePreviewStory(nodes, edges, cyclePreset, startRoleId || undefined);
     if (generated.steps.length === 0) {
       toast.info('No matching roles or connections found for this cycle yet.');
       return;
     }
     const stepsWithIds = generated.steps.map((step) => ({ ...step, id: createId() }));
-    if (activeStory) {
+    if (activeStory && !asNewStory) {
       updateActive((story) => ({
         ...story,
         name: story.name.startsWith('Story ') ? generated.name : story.name,
@@ -192,7 +192,7 @@ export function StoryEditorDialog(): React.JSX.Element {
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-2 rounded-lg border bg-muted/35 p-3 sm:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-2 rounded-lg border bg-muted/35 p-3 sm:grid-cols-[1fr_1fr_auto_auto]">
           <div className="space-y-1">
             <label
               htmlFor="preview-cycle-select"
@@ -227,11 +227,13 @@ export function StoryEditorDialog(): React.JSX.Element {
               className="h-8 text-xs"
             >
               <option value="">Auto (entry roles)</option>
-              {nodes.map((node) => (
-                <option key={node.id} value={node.id}>
-                  {node.title}
-                </option>
-              ))}
+              {nodes
+                .filter((node) => node.shape !== 'lane')
+                .map((node) => (
+                  <option key={node.id} value={node.id}>
+                    {node.title}
+                  </option>
+                ))}
             </NativeSelect>
           </div>
           <div className="flex items-end">
@@ -241,9 +243,23 @@ export function StoryEditorDialog(): React.JSX.Element {
               size="sm"
               className="h-8 w-full gap-1.5 text-xs"
               disabled={nodes.length === 0}
-              onClick={generateFromCycle}
+              title="Replace the selected story's steps with this flow"
+              onClick={() => generateFromCycle()}
             >
               <Sparkles className="size-3.5" /> Generate flow
+            </Button>
+          </div>
+          <div className="flex items-end">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 w-full gap-1.5 text-xs"
+              disabled={nodes.length === 0}
+              title="Keep existing stories and add this flow as another one"
+              onClick={() => generateFromCycle(true)}
+            >
+              <Plus className="size-3.5" /> Add as new flow
             </Button>
           </div>
         </div>
