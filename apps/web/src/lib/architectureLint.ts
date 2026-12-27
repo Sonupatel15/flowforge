@@ -1,4 +1,6 @@
-import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
+import type { ConnectionEdge, HealthRule, RoleNode } from '@flowforge/shared';
+
+import { evaluateHealthRules } from './healthRules';
 
 export interface LintFinding {
   id: string;
@@ -18,10 +20,16 @@ export interface ArchitectureReport {
 export function analyzeArchitecture(
   nodes: RoleNode[],
   edges: ConnectionEdge[],
+  healthRules: HealthRule[] = [],
 ): ArchitectureReport {
   const findings: LintFinding[] = [];
   const activeNodes = nodes.filter(
-    (n) => n.shape !== 'frame' && n.shape !== 'sticky' && n.shape !== 'text' && n.shape !== 'image',
+    (n) =>
+      n.shape !== 'frame' &&
+      n.shape !== 'lane' &&
+      n.shape !== 'sticky' &&
+      n.shape !== 'text' &&
+      n.shape !== 'image',
   );
   const byId = new Map(activeNodes.map((n) => [n.id, n]));
   const incoming = new Map<string, ConnectionEdge[]>();
@@ -158,6 +166,9 @@ export function analyzeArchitecture(
       walkLatency(n.id, 0, []);
     }
   }
+
+  // 7. The sheet's own health rules.
+  findings.push(...evaluateHealthRules(healthRules, nodes, edges));
 
   const severityPenalty: Record<string, number> = { error: 22, warning: 12 };
   const penalty = findings.reduce((sum, f) => sum + (severityPenalty[f.severity] ?? 4), 0);

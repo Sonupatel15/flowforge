@@ -27,6 +27,7 @@ interface BoardRow {
   description: string;
   stories: string;
   comments: string;
+  meta?: string;
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +53,7 @@ interface NodeRow {
   pos_x: number;
   pos_y: number;
   tags: string;
+  props?: string;
   created_by: string;
   updated_at: string;
 }
@@ -71,6 +73,7 @@ interface EdgeRow {
   color: string | null;
   control_x: number | null;
   control_y: number | null;
+  props?: string;
   created_by: string;
   updated_at: string;
 }
@@ -88,6 +91,100 @@ function parseJsonArray<T>(raw: string): T[] {
   }
 }
 
+function parseJsonObject(raw: string | undefined): Record<string, unknown> {
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Sheet settings stored in boards.meta. */
+type BoardMeta = Pick<
+  Board,
+  | 'tabColor'
+  | 'folder'
+  | 'freehandStrokes'
+  | 'versions'
+  | 'customNodeTypes'
+  | 'customEdgeTypes'
+  | 'healthRules'
+>;
+
+function readBoardMeta(raw: string | undefined): BoardMeta {
+  const meta = parseJsonObject(raw) as Partial<BoardMeta>;
+  return {
+    tabColor: meta.tabColor ?? null,
+    folder: meta.folder ?? null,
+    freehandStrokes: meta.freehandStrokes ?? [],
+    versions: meta.versions ?? [],
+    customNodeTypes: meta.customNodeTypes ?? [],
+    customEdgeTypes: meta.customEdgeTypes ?? [],
+    healthRules: meta.healthRules ?? [],
+  };
+}
+
+/** Node fields that live in nodes.props rather than in their own column. */
+type NodeProps = Omit<
+  RoleNode,
+  | 'id'
+  | 'boardId'
+  | 'title'
+  | 'oneLiner'
+  | 'description'
+  | 'inputs'
+  | 'outputs'
+  | 'metrics'
+  | 'outcome'
+  | 'category'
+  | 'color'
+  | 'icon'
+  | 'position'
+  | 'tags'
+  | 'createdBy'
+  | 'updatedAt'
+>;
+
+const DEFAULT_NODE_PROPS: NodeProps = {
+  shape: 'card',
+  width: null,
+  height: null,
+  fillStyle: 'solid',
+  strokeStyle: 'solid',
+  strokeWidth: 1,
+  opacity: 100,
+  fontFamily: 'sans',
+  fontSize: 'md',
+  textAlign: 'left',
+  zIndex: 0,
+  locked: false,
+  groupId: null,
+  imageUrl: null,
+  codeLang: null,
+  tableColumns: [],
+  reactions: {},
+  sysMeta: null,
+  customType: null,
+};
+
+function nodeProps(node: RoleNode): NodeProps {
+  const props = {} as Record<string, unknown>;
+  for (const key of Object.keys(DEFAULT_NODE_PROPS)) {
+    props[key] = node[key as keyof NodeProps];
+  }
+  return props as NodeProps;
+}
+
+type EdgeProps = Pick<ConnectionEdge, 'sourceAnchor' | 'targetAnchor' | 'customType'>;
+
+const DEFAULT_EDGE_PROPS: EdgeProps = { sourceAnchor: null, targetAnchor: null, customType: null };
+
 function toNode(row: NodeRow): RoleNode {
   return {
     id: row.id,
@@ -104,24 +201,8 @@ function toNode(row: NodeRow): RoleNode {
     icon: row.icon,
     position: { x: row.pos_x, y: row.pos_y },
     tags: parseJsonArray<string>(row.tags),
-    shape: 'card',
-    width: null,
-    height: null,
-    fillStyle: 'solid',
-    strokeStyle: 'solid',
-    strokeWidth: 1,
-    opacity: 100,
-    fontFamily: 'sans',
-    fontSize: 'md',
-    textAlign: 'left',
-    zIndex: 0,
-    locked: false,
-    groupId: null,
-    imageUrl: null,
-    codeLang: null,
-    tableColumns: [],
-    reactions: {},
-    sysMeta: null,
+    ...DEFAULT_NODE_PROPS,
+    ...(parseJsonObject(row.props) as Partial<NodeProps>),
     createdBy: row.created_by,
     updatedAt: row.updated_at,
   };
@@ -145,6 +226,8 @@ function toEdge(row: EdgeRow): ConnectionEdge {
       row.control_x !== null && row.control_y !== null
         ? { x: row.control_x, y: row.control_y }
         : null,
+    ...DEFAULT_EDGE_PROPS,
+    ...(parseJsonObject(row.props) as Partial<EdgeProps>),
     createdBy: row.created_by,
     updatedAt: row.updated_at,
   };
@@ -167,6 +250,7 @@ function nodeToRow(node: RoleNode): NodeRow {
     pos_x: node.position.x,
     pos_y: node.position.y,
     tags: JSON.stringify(node.tags),
+    props: JSON.stringify(nodeProps(node)),
     created_by: node.createdBy,
     updated_at: node.updatedAt,
   };
@@ -188,6 +272,11 @@ function edgeToRow(edge: ConnectionEdge): EdgeRow {
     color: edge.color ?? null,
     control_x: edge.controlPoint ? edge.controlPoint.x : null,
     control_y: edge.controlPoint ? edge.controlPoint.y : null,
+    props: JSON.stringify({
+      sourceAnchor: edge.sourceAnchor ?? null,
+      targetAnchor: edge.targetAnchor ?? null,
+      customType: edge.customType ?? null,
+    } satisfies EdgeProps),
     created_by: edge.createdBy,
     updated_at: edge.updatedAt,
   };
@@ -227,6 +316,7 @@ function buildNode(boardId: string, input: CreateNodeInput, actor: string): Role
     tableColumns: input.tableColumns ?? [],
     reactions: input.reactions ?? {},
     sysMeta: input.sysMeta ?? null,
+    customType: input.customType ?? null,
     createdBy: input.createdBy ?? actor,
     updatedAt: nowIso(),
   };
@@ -247,6 +337,9 @@ function buildEdge(boardId: string, input: CreateEdgeInput, actor: string): Conn
     style: input.style ?? 'solid',
     color: input.color ?? null,
     controlPoint: input.controlPoint ?? null,
+    sourceAnchor: input.sourceAnchor ?? null,
+    targetAnchor: input.targetAnchor ?? null,
+    customType: input.customType ?? null,
     createdBy: input.createdBy ?? actor,
     updatedAt: nowIso(),
   };
@@ -254,27 +347,27 @@ function buildEdge(boardId: string, input: CreateEdgeInput, actor: string): Conn
 
 const INSERT_NODE_SQL = `
   INSERT INTO nodes (id, board_id, title, one_liner, description, inputs, outputs, metrics, outcome, category,
-                     color, icon, pos_x, pos_y, tags, created_by, updated_at)
+                     color, icon, pos_x, pos_y, tags, props, created_by, updated_at)
   VALUES (@id, @board_id, @title, @one_liner, @description, @inputs, @outputs, @metrics, @outcome, @category,
-          @color, @icon, @pos_x, @pos_y, @tags, @created_by, @updated_at)`;
+          @color, @icon, @pos_x, @pos_y, @tags, @props, @created_by, @updated_at)`;
 
 const UPDATE_NODE_SQL = `
   UPDATE nodes SET title = @title, one_liner = @one_liner, description = @description, inputs = @inputs,
     outputs = @outputs, metrics = @metrics, outcome = @outcome, category = @category, color = @color, icon = @icon,
-    pos_x = @pos_x, pos_y = @pos_y, tags = @tags, created_by = @created_by, updated_at = @updated_at
+    pos_x = @pos_x, pos_y = @pos_y, tags = @tags, props = @props, created_by = @created_by, updated_at = @updated_at
   WHERE id = @id`;
 
 const INSERT_EDGE_SQL = `
   INSERT INTO edges (id, board_id, source, target, label, what_flows, description, outcome, type,
-                     direction, style, color, control_x, control_y, created_by, updated_at)
+                     direction, style, color, control_x, control_y, props, created_by, updated_at)
   VALUES (@id, @board_id, @source, @target, @label, @what_flows, @description, @outcome, @type,
-          @direction, @style, @color, @control_x, @control_y, @created_by, @updated_at)`;
+          @direction, @style, @color, @control_x, @control_y, @props, @created_by, @updated_at)`;
 
 const UPDATE_EDGE_SQL = `
   UPDATE edges SET source = @source, target = @target, label = @label, what_flows = @what_flows,
     description = @description, outcome = @outcome, type = @type, direction = @direction,
     style = @style, color = @color, control_x = @control_x, control_y = @control_y,
-    created_by = @created_by, updated_at = @updated_at
+    props = @props, created_by = @created_by, updated_at = @updated_at
   WHERE id = @id`;
 
 /** All data access for boards, nodes and edges. Every method is synchronous (better-sqlite3). */
@@ -306,17 +399,20 @@ export class BoardRepository {
       )
       .all() as BoardSummaryRow[];
 
-    return rows.map((row) => ({
+    return rows.map((row) => {
+      const meta = readBoardMeta(row.meta);
+      return {
       id: row.id,
       name: row.name,
       description: row.description,
-      tabColor: null,
-      folder: null,
+      tabColor: meta.tabColor,
+      folder: meta.folder,
       nodeCount: row.node_count,
       edgeCount: row.edge_count,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-    }));
+      };
+    });
   }
 
   getBoard(boardId: string): Board {
@@ -337,10 +433,7 @@ export class BoardRepository {
       id: row.id,
       name: row.name,
       description: row.description,
-      tabColor: null,
-      folder: null,
-      freehandStrokes: [],
-      versions: [],
+      ...readBoardMeta(row.meta),
       stories: parseJsonArray<Story>(row.stories),
       comments: parseJsonArray<BoardComment>(row.comments ?? '[]'),
       nodes: nodeRows.map(toNode),
@@ -370,10 +463,25 @@ export class BoardRepository {
     const create = this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO boards (id, name, description, stories, created_at, updated_at)
-           VALUES (?, ?, ?, '[]', ?, ?)`,
+          `INSERT INTO boards (id, name, description, stories, meta, created_at, updated_at)
+           VALUES (?, ?, ?, '[]', ?, ?, ?)`,
         )
-        .run(boardId, input.name, input.description ?? '', timestamp, timestamp);
+        .run(
+          boardId,
+          input.name,
+          input.description ?? '',
+          JSON.stringify({
+            tabColor: input.tabColor ?? null,
+            folder: input.folder ?? null,
+            freehandStrokes: input.freehandStrokes ?? [],
+            versions: [],
+            customNodeTypes: input.customNodeTypes ?? [],
+            customEdgeTypes: input.customEdgeTypes ?? [],
+            healthRules: input.healthRules ?? [],
+          } satisfies BoardMeta),
+          timestamp,
+          timestamp,
+        );
 
       const insertNode = this.db.prepare(INSERT_NODE_SQL);
       for (const node of importNodes) {
@@ -401,9 +509,15 @@ export class BoardRepository {
       }
 
       const stories = remapStories(input.stories ?? [], nodeIdMap, edgeIdMap);
+      const comments = (input.comments ?? []).map((comment) => {
+        let targetId = comment.targetId;
+        if (targetId && comment.targetType === 'node') targetId = nodeIdMap.get(targetId) ?? targetId;
+        if (targetId && comment.targetType === 'edge') targetId = edgeIdMap.get(targetId) ?? targetId;
+        return { ...comment, id: randomUUID(), targetId };
+      });
       this.db
-        .prepare('UPDATE boards SET stories = ? WHERE id = ?')
-        .run(JSON.stringify(stories), boardId);
+        .prepare('UPDATE boards SET stories = ?, comments = ? WHERE id = ?')
+        .run(JSON.stringify(stories), JSON.stringify(comments), boardId);
     });
 
     create();
@@ -412,15 +526,25 @@ export class BoardRepository {
 
   updateBoard(boardId: string, patch: UpdateBoardInput): Board {
     const current = this.getBoard(boardId);
+    const meta: BoardMeta = {
+      tabColor: patch.tabColor !== undefined ? patch.tabColor : current.tabColor,
+      folder: patch.folder !== undefined ? patch.folder : current.folder,
+      freehandStrokes: patch.freehandStrokes ?? current.freehandStrokes,
+      versions: patch.versions ?? current.versions,
+      customNodeTypes: patch.customNodeTypes ?? current.customNodeTypes,
+      customEdgeTypes: patch.customEdgeTypes ?? current.customEdgeTypes,
+      healthRules: patch.healthRules ?? current.healthRules,
+    };
     this.db
       .prepare(
-        'UPDATE boards SET name = ?, description = ?, stories = ?, comments = ?, updated_at = ? WHERE id = ?',
+        'UPDATE boards SET name = ?, description = ?, stories = ?, comments = ?, meta = ?, updated_at = ? WHERE id = ?',
       )
       .run(
         patch.name ?? current.name,
         patch.description ?? current.description,
         JSON.stringify(patch.stories ?? current.stories),
         JSON.stringify(patch.comments ?? current.comments),
+        JSON.stringify(meta),
         nowIso(),
         boardId,
       );

@@ -52,6 +52,7 @@ export const NODE_SHAPES = [
   'image',
   'code',
   'table',
+  'lane',
 ] as const;
 
 export const FILL_STYLES = ['solid', 'tinted', 'outline'] as const;
@@ -59,6 +60,32 @@ export const STROKE_STYLES = ['solid', 'dashed', 'dotted'] as const;
 export const FONT_FAMILIES = ['sans', 'hand', 'script', 'serif', 'mono'] as const;
 export const FONT_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
 export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
+export const ANCHOR_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+export const HEALTH_RULE_KINDS = [
+  'min-replicas',
+  'max-latency',
+  'max-cost',
+  'required-field',
+  'required-tag-prefix',
+  'forbidden-connection',
+] as const;
+export const HEALTH_RULE_SEVERITIES = ['error', 'warning', 'info'] as const;
+/** Node fields a `required-field` health rule can demand. */
+export const HEALTH_RULE_FIELDS = [
+  'oneLiner',
+  'description',
+  'outcome',
+  'inputs',
+  'outputs',
+  'metrics',
+  'tags',
+  'qps',
+  'latencyMs',
+  'replicas',
+  'storage',
+  'sla',
+  'costMonthly',
+] as const;
 
 const MAX_SHORT_TEXT = 200;
 const MAX_NOTE_TEXT = 2_000;
@@ -80,6 +107,10 @@ export const StrokeStyleSchema = z.enum(STROKE_STYLES);
 export const FontFamilySchema = z.enum(FONT_FAMILIES);
 export const FontSizeSchema = z.enum(FONT_SIZES);
 export const TextAlignSchema = z.enum(TEXT_ALIGNS);
+export const AnchorSideSchema = z.enum(ANCHOR_SIDES);
+export const HealthRuleKindSchema = z.enum(HEALTH_RULE_KINDS);
+export const HealthRuleSeveritySchema = z.enum(HEALTH_RULE_SEVERITIES);
+export const HealthRuleFieldSchema = z.enum(HEALTH_RULE_FIELDS);
 
 export const PositionSchema = z.object({
   x: z.number().finite(),
@@ -103,6 +134,53 @@ export const SystemMetaSchema = z.object({
   storage: z.string().max(40).optional().default(''),
   replicas: z.number().int().min(1).max(10_000).nullable().optional().default(null),
   sla: z.string().max(24).optional().default(''),
+  /** Estimated monthly running cost in USD. */
+  costMonthly: z.number().finite().min(0).max(1_000_000_000).nullable().optional(),
+});
+
+/** Pins a connection end to a point on a node border; null = attach automatically. */
+export const EdgeAnchorSchema = z.object({
+  side: AnchorSideSchema,
+  /** 0 = start of the side (left/top), 1 = end (right/bottom). */
+  offset: z.number().finite().min(0).max(1),
+});
+
+const typeId = z.string().trim().min(1).max(80);
+
+/** A sheet-defined node type (e.g. "Data Warehouse") built on a base category. */
+export const CustomNodeTypeSchema = z.object({
+  id: typeId,
+  label: shortText.min(1, 'Type name is required').max(60),
+  color: HexColorSchema,
+  icon: z.string().max(MAX_ICON_DATA).optional().default(''),
+  baseCategory: z.enum(NODE_CATEGORIES),
+});
+
+/** A sheet-defined connection type (e.g. "Webhook") built on a base type. */
+export const CustomEdgeTypeSchema = z.object({
+  id: typeId,
+  label: shortText.min(1, 'Type name is required').max(60),
+  color: HexColorSchema,
+  baseType: z.enum(EDGE_TYPES),
+});
+
+export const HealthRuleSchema = z.object({
+  id: typeId,
+  name: shortText.min(1, 'Rule name is required').max(120),
+  enabled: z.boolean().optional().default(true),
+  severity: HealthRuleSeveritySchema.optional().default('warning'),
+  kind: HealthRuleKindSchema,
+  /** Which nodes the rule checks; all empty = every component node. */
+  categories: z.array(z.enum(NODE_CATEGORIES)).max(30).optional().default([]),
+  customTypes: z.array(typeId).max(100).optional().default([]),
+  shapes: z.array(z.enum(NODE_SHAPES)).max(30).optional().default([]),
+  /** Threshold for min-replicas / max-latency / max-cost. */
+  value: z.number().finite().min(0).nullable().optional().default(null),
+  field: HealthRuleFieldSchema.nullable().optional().default(null),
+  /** Tag prefix for required-tag-prefix, e.g. "owner:". */
+  text: z.string().max(80).optional().default(''),
+  /** Target categories for forbidden-connection. */
+  targetCategories: z.array(z.enum(NODE_CATEGORIES)).max(30).optional().default([]),
 });
 
 export const FreehandStrokeSchema = z.object({
@@ -147,6 +225,7 @@ export const RoleNodeSchema = z.object({
   tableColumns: z.array(TableColumnSchema).max(60).optional().default([]),
   reactions: z.record(z.string().max(16), z.number().int().min(0).max(9999)).optional().default({}),
   sysMeta: SystemMetaSchema.nullable().optional().default(null),
+  customType: typeId.nullable().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
 });
@@ -165,6 +244,9 @@ export const ConnectionEdgeSchema = z.object({
   style: EdgeStyleSchema,
   color: HexColorSchema.nullable().optional().default(null),
   controlPoint: PositionSchema.nullable().optional().default(null),
+  sourceAnchor: EdgeAnchorSchema.nullable().optional(),
+  targetAnchor: EdgeAnchorSchema.nullable().optional(),
+  customType: typeId.nullable().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
 });
@@ -236,6 +318,9 @@ export const BoardSchema = z.object({
   folder: z.string().max(80).nullable().optional().default(null),
   freehandStrokes: z.array(FreehandStrokeSchema).max(2000).optional().default([]),
   versions: z.array(BoardVersionSchema).max(50).optional().default([]),
+  customNodeTypes: z.array(CustomNodeTypeSchema).max(100).optional(),
+  customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100).optional(),
+  healthRules: z.array(HealthRuleSchema).max(100).optional(),
   stories: z.array(StorySchema),
   comments: z.array(BoardCommentSchema).default([]),
   nodes: z.array(RoleNodeSchema),
@@ -291,6 +376,9 @@ export const CreateBoardInputSchema = z.object({
   tabColor: HexColorSchema.nullable().optional(),
   folder: z.string().max(80).nullable().optional(),
   freehandStrokes: z.array(FreehandStrokeSchema).max(2000).optional(),
+  customNodeTypes: z.array(CustomNodeTypeSchema).max(100).optional(),
+  customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100).optional(),
+  healthRules: z.array(HealthRuleSchema).max(100).optional(),
   stories: z.array(StorySchema).optional(),
   comments: z.array(BoardCommentSchema).optional(),
   nodes: z.array(ImportNodeSchema).max(2000).optional(),
@@ -305,6 +393,9 @@ export const UpdateBoardInputSchema = z
     folder: z.string().max(80).nullable(),
     freehandStrokes: z.array(FreehandStrokeSchema).max(2000),
     versions: z.array(BoardVersionSchema).max(50),
+    customNodeTypes: z.array(CustomNodeTypeSchema).max(100),
+    customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100),
+    healthRules: z.array(HealthRuleSchema).max(100),
     stories: z.array(StorySchema),
     comments: z.array(BoardCommentSchema),
   })

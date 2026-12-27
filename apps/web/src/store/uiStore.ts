@@ -1,4 +1,4 @@
-import type { EdgeType, NodeCategory, Story } from '@flowforge/shared';
+import type { CreateBoardInput, EdgeType, NodeCategory, Story } from '@flowforge/shared';
 import { create } from 'zustand';
 
 import type { FocusState } from '@/lib/highlight';
@@ -7,6 +7,21 @@ import { readStoredUserName, writeStoredUserName } from '@/lib/identity';
 export type ViewMode = '2d' | '3d';
 export type ThemePreference = 'light' | 'dark' | 'system';
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type InfraImportFormat =
+  | 'compose'
+  | 'openapi'
+  | 'terraform'
+  | 'kubernetes'
+  | 'cloudformation'
+  | 'structurizr'
+  | 'plantuml';
+
+export interface PendingImport {
+  /** Where the data came from, e.g. a file name or "Pasted JSON". */
+  source: string;
+  sheets: CreateBoardInput[];
+}
+
 export type CanvasTool = 'select' | 'pan' | 'connect' | 'laser' | 'pen' | 'highlighter' | 'eraser';
 /** Pen, highlighter and eraser share one drawing mode and toolbar. */
 export function isDrawingCanvasTool(tool: CanvasTool): boolean {
@@ -75,6 +90,13 @@ interface UiState {
   saveStatus: SaveStatus;
   hiddenCategories: NodeCategory[];
   hiddenEdgeTypes: EdgeType[];
+  /** Hidden sheet-defined types, keyed `n:<id>` (node types) or `e:<id>` (connection types). */
+  hiddenCustomTypes: string[];
+  /** Failure what-if: components simulated as down on the current sheet. */
+  failedNodeIds: string[];
+  customTypesOpen: boolean;
+  /** Accessible outline (tree) of the sheet. */
+  outlineOpen: boolean;
   focus: FocusState | null;
   presentation: PresentationState | null;
   helpOpen: boolean;
@@ -85,10 +107,14 @@ interface UiState {
   libraryOpen: boolean;
   commandPaletteOpen: boolean;
   mermaidDialogOpen: boolean;
+  jsonImportOpen: boolean;
+  /** Parsed sheets waiting for confirmation in the import preview; nothing is created yet. */
+  pendingImport: PendingImport | null;
   exportDialogOpen: boolean;
   architectureLintOpen: boolean;
   versionHistoryOpen: boolean;
   infraImportOpen: boolean;
+  infraImportFormat: InfraImportFormat;
   zenMode: boolean;
   sketchMode: boolean;
   showMinimap: boolean;
@@ -115,6 +141,11 @@ interface UiState {
   setSaveStatus: (status: SaveStatus) => void;
   toggleCategory: (category: NodeCategory) => void;
   toggleEdgeType: (edgeType: EdgeType) => void;
+  toggleCustomType: (key: string) => void;
+  toggleFailedNode: (nodeId: string) => void;
+  clearFailedNodes: () => void;
+  setCustomTypesOpen: (open: boolean) => void;
+  setOutlineOpen: (open: boolean) => void;
   resetFilters: () => void;
   setFocus: (focus: FocusState | null) => void;
   startPresentation: (storyId: string, customStory?: Story) => void;
@@ -128,10 +159,14 @@ interface UiState {
   setLibraryOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setMermaidDialogOpen: (open: boolean) => void;
+  setJsonImportOpen: (open: boolean) => void;
+  setPendingImport: (pending: PendingImport | null) => void;
   setExportDialogOpen: (open: boolean) => void;
   setArchitectureLintOpen: (open: boolean) => void;
   setVersionHistoryOpen: (open: boolean) => void;
   setInfraImportOpen: (open: boolean) => void;
+  /** Opens the infrastructure import dialog on a specific format. */
+  openInfraImport: (format: InfraImportFormat) => void;
   setZenMode: (enabled: boolean) => void;
   setSketchMode: (enabled: boolean) => void;
   setShowMinimap: (show: boolean) => void;
@@ -164,6 +199,10 @@ export const useUiStore = create<UiState>()((set) => ({
   saveStatus: 'idle',
   hiddenCategories: [],
   hiddenEdgeTypes: [],
+  hiddenCustomTypes: [],
+  failedNodeIds: [],
+  customTypesOpen: false,
+  outlineOpen: false,
   focus: null,
   presentation: null,
   helpOpen: false,
@@ -174,10 +213,13 @@ export const useUiStore = create<UiState>()((set) => ({
   libraryOpen: false,
   commandPaletteOpen: false,
   mermaidDialogOpen: false,
+  jsonImportOpen: false,
+  pendingImport: null,
   exportDialogOpen: false,
   architectureLintOpen: false,
   versionHistoryOpen: false,
   infraImportOpen: false,
+  infraImportFormat: 'compose',
   zenMode: false,
   sketchMode: readStoredBool(SKETCH_KEY, false),
   showMinimap: true,
@@ -209,7 +251,14 @@ export const useUiStore = create<UiState>()((set) => ({
     set((state) => ({ hiddenCategories: toggleInList(state.hiddenCategories, category) })),
   toggleEdgeType: (edgeType) =>
     set((state) => ({ hiddenEdgeTypes: toggleInList(state.hiddenEdgeTypes, edgeType) })),
-  resetFilters: () => set({ hiddenCategories: [], hiddenEdgeTypes: [] }),
+  toggleCustomType: (key) =>
+    set((state) => ({ hiddenCustomTypes: toggleInList(state.hiddenCustomTypes, key) })),
+  setCustomTypesOpen: (customTypesOpen) => set({ customTypesOpen }),
+  setOutlineOpen: (outlineOpen) => set({ outlineOpen }),
+  toggleFailedNode: (nodeId) =>
+    set((state) => ({ failedNodeIds: toggleInList(state.failedNodeIds, nodeId) })),
+  clearFailedNodes: () => set({ failedNodeIds: [] }),
+  resetFilters: () => set({ hiddenCategories: [], hiddenEdgeTypes: [], hiddenCustomTypes: [] }),
   setFocus: (focus) => set({ focus }),
   startPresentation: (storyId, customStory) =>
     set({
@@ -233,10 +282,13 @@ export const useUiStore = create<UiState>()((set) => ({
   },
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setMermaidDialogOpen: (mermaidDialogOpen) => set({ mermaidDialogOpen }),
+  setJsonImportOpen: (jsonImportOpen) => set({ jsonImportOpen }),
+  setPendingImport: (pendingImport) => set({ pendingImport }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
   setArchitectureLintOpen: (architectureLintOpen) => set({ architectureLintOpen }),
   setVersionHistoryOpen: (versionHistoryOpen) => set({ versionHistoryOpen }),
   setInfraImportOpen: (infraImportOpen) => set({ infraImportOpen }),
+  openInfraImport: (infraImportFormat) => set({ infraImportFormat, infraImportOpen: true }),
   setZenMode: (zenMode) => set({ zenMode }),
   setSketchMode: (sketchMode) => {
     writeStorage(SKETCH_KEY, String(sketchMode));

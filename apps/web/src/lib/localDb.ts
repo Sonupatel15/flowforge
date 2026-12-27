@@ -16,7 +16,7 @@ import {
 } from '@flowforge/shared';
 
 import { CLIENT_ID } from './identity';
-import { createId, nowIso } from './utils';
+import { createId, defaultZIndexForShape, nowIso } from './utils';
 
 const DB_NAME = 'flowforge-workspace-v1';
 const STORE_NAME = 'boards';
@@ -306,7 +306,7 @@ function normalizeNode(boardId: string, input: CreateNodeInput, idOverride?: str
     fontFamily: input.fontFamily ?? (shape === 'sticky' ? 'hand' : 'sans'),
     fontSize: input.fontSize ?? 'md',
     textAlign: input.textAlign ?? 'left',
-    zIndex: input.zIndex ?? (shape === 'frame' ? -10 : 0),
+    zIndex: input.zIndex ?? defaultZIndexForShape(shape),
     locked: input.locked ?? false,
     groupId: input.groupId ?? null,
     imageUrl: input.imageUrl ?? null,
@@ -314,6 +314,7 @@ function normalizeNode(boardId: string, input: CreateNodeInput, idOverride?: str
     tableColumns: input.tableColumns ?? [],
     reactions: input.reactions ?? {},
     sysMeta: input.sysMeta ?? null,
+    customType: input.customType ?? null,
     createdBy: input.createdBy ?? currentLocalUser,
     updatedAt: nowIso(),
   };
@@ -340,6 +341,9 @@ function normalizeEdge(
     style: input.style ?? 'solid',
     color: input.color ?? null,
     controlPoint: input.controlPoint ?? null,
+    sourceAnchor: input.sourceAnchor ?? null,
+    targetAnchor: input.targetAnchor ?? null,
+    customType: input.customType ?? null,
     createdBy: input.createdBy ?? currentLocalUser,
     updatedAt: nowIso(),
   };
@@ -454,6 +458,9 @@ export const localDb = {
       folder: input.folder ?? null,
       freehandStrokes: input.freehandStrokes ?? [],
       versions: [],
+      customNodeTypes: input.customNodeTypes ?? [],
+      customEdgeTypes: input.customEdgeTypes ?? [],
+      healthRules: input.healthRules ?? [],
       stories,
       comments,
       nodes,
@@ -479,6 +486,12 @@ export const localDb = {
       description: existing.description,
       stories: existing.stories,
       comments: existing.comments,
+      tabColor: existing.tabColor,
+      folder: existing.folder,
+      freehandStrokes: existing.freehandStrokes,
+      customNodeTypes: existing.customNodeTypes,
+      customEdgeTypes: existing.customEdgeTypes,
+      healthRules: existing.healthRules,
       nodes: existing.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
       edges: existing.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
     });
@@ -502,6 +515,9 @@ export const localDb = {
       ...(patch.versions !== undefined ? { versions: patch.versions } : {}),
       ...(patch.stories !== undefined ? { stories: patch.stories } : {}),
       ...(patch.comments !== undefined ? { comments: patch.comments } : {}),
+      ...(patch.customNodeTypes !== undefined ? { customNodeTypes: patch.customNodeTypes } : {}),
+      ...(patch.customEdgeTypes !== undefined ? { customEdgeTypes: patch.customEdgeTypes } : {}),
+      ...(patch.healthRules !== undefined ? { healthRules: patch.healthRules } : {}),
       updatedAt: nowIso(),
     };
     await putRawBoard(updated);

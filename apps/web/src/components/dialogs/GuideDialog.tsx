@@ -3,10 +3,16 @@ import {
   ArrowDownWideNarrow,
   Blocks,
   BookOpen,
+  Bot,
   Brush,
+  ClipboardPaste,
   Command,
+  Copy,
   Download,
+  FileCheck2,
   FileCode2,
+  FileJson,
+  FileText,
   Filter,
   Flame,
   Grid3X3,
@@ -14,6 +20,7 @@ import {
   History,
   Layers,
   Link2,
+  ListTree,
   Map as MapIcon,
   Maximize,
   MousePointer2,
@@ -26,6 +33,7 @@ import {
   Timer,
 } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -35,6 +43,12 @@ import {
 } from '@/components/ui/dialog';
 import { Kbd } from '@/components/ui/kbd';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+  copyAgentInstructions,
+  downloadAgentExampleWorkbook,
+  downloadAgentInstructions,
+  downloadImportJsonSchema,
+} from '@/lib/actions';
 import { modKeyLabel } from '@/lib/utils';
 import { useUiStore } from '@/store/uiStore';
 
@@ -89,18 +103,18 @@ const LEFT_TOOLBAR_GUIDE: ToolGuideItem[] = [
   {
     icon: ShieldAlert,
     name: 'Architecture Health & SPOF Linter',
-    purpose: 'Automatically detects Single Points of Failure, direct Client→DB links, cycles, critical-path p99 latency, and generates Mermaid Sequence Diagrams.',
+    purpose: 'Detects Single Points of Failure, direct Client→DB links, cycles and critical-path p99 latency; runs your own health rules (Rules tab), totals monthly cost per frame / swimlane (Cost tab) and generates Mermaid Sequence Diagrams.',
   },
   {
     icon: Plus,
-    name: 'Add Detailed Role / I/O Card',
+    name: 'Add Element (menu)',
     shortcut: 'N',
-    purpose: 'Create a rich card with custom logo/image upload, Inputs, Outputs, KPIs, and auto-linked connections.',
+    purpose: 'Click to choose: rich Role / I/O card, heading, text label, sticky note, code block, swimlane or group frame. Buttons with a corner mark open a list like this.',
   },
   {
     icon: FileCode2,
-    name: 'Mermaid to Diagram',
-    purpose: 'Paste Mermaid flowchart syntax to instantly generate an editable diagram sheet.',
+    name: 'Import & Generate (menu)',
+    purpose: 'Mermaid, pasted FlowForge JSON, Docker Compose, Kubernetes, Terraform, CloudFormation, OpenAPI, Structurizr DSL or PlantUML / C4. Every import shows a preview first.',
   },
   {
     icon: ArrowDownWideNarrow,
@@ -132,6 +146,12 @@ const LEFT_TOOLBAR_GUIDE: ToolGuideItem[] = [
     icon: MapIcon,
     name: 'MiniMap Toggle',
     purpose: 'Show or hide the bird’s-eye overview map in the bottom-right corner.',
+  },
+  {
+    icon: ListTree,
+    name: 'Outline (tree view)',
+    shortcut: 'Alt+O',
+    purpose: 'Keyboard and screen-reader friendly list of lanes, frames, nodes and connections. On the canvas, Alt + arrow keys move between nodes and Enter opens their details.',
   },
   {
     icon: Maximize,
@@ -183,12 +203,32 @@ const SHAPES_GUIDE: Array<{ name: string; when: string }> = [
   { name: 'Decision Diamond', when: 'Conditional branches, QA gates, SEV triage, or routing rules.' },
   { name: 'Sticky Note', when: 'Miro-style notes, assumptions, capacity math, or workshop brainstorming.' },
   { name: 'Group Frame (Cloud VPC / Cluster)', when: 'Visual containers (AWS VPC, K8s Cluster, Data Tier) — dragging a Frame moves all child nodes inside it!' },
+  { name: 'Swimlane', when: 'One band per actor, team or system. Nodes placed inside belong to it; lanes grow to fit and lanes below shift down.' },
   { name: 'DB Table (ER Entity)', when: 'Relational database schema design with inline + Add Column, PK, and FK badges.' },
   { name: 'Code / SQL / JSON Block', when: 'Embed API payloads, event schemas, or SQL queries right on the canvas.' },
   { name: 'Image Node', when: 'Paste screenshots from clipboard (Ctrl+V) or drag-and-drop image files onto the canvas.' },
 ];
 
-export function GuideDialog(): React.JSX.Element {
+const AGENT_COVERAGE: string[] = [
+  'File envelopes: single sheet & multi-sheet workbook',
+  'Every node field with limits & defaults',
+  'All categories, shapes & edge types (system + org)',
+  'System-design icons, role icons & custom logos',
+  'Built-in component catalog (matching stencils)',
+  'Capacity badges (QPS, p99, replicas, SLA) & linter rules',
+  'Layout rules: spacing, direction, frames, z-order, groups',
+  'Preview cycles, presentation stories & their ordering',
+  'Analyze I/O, comments, pen strokes, tab colors & folders',
+  'Recipes: system design, org flow, process, ER, workshop',
+  'How to add new roles & relationship kinds',
+  'Validation checklist + full importable example',
+];
+
+interface GuideDialogProps {
+  readOnly?: boolean;
+}
+
+export function GuideDialog({ readOnly = false }: GuideDialogProps): React.JSX.Element {
   const open = useUiStore((state) => state.guideOpen);
   const setOpen = useUiStore((state) => state.setGuideOpen);
 
@@ -208,7 +248,7 @@ export function GuideDialog(): React.JSX.Element {
 
         <Tabs defaultValue="start" className="flex min-h-0 flex-1 flex-col">
           <div className="shrink-0 border-b px-6 py-2">
-            <TabsList className="w-full">
+            <TabsList className="w-full overflow-x-auto">
               <TabsTrigger value="start" className="flex-1">
                 Quick Start
               </TabsTrigger>
@@ -220,6 +260,9 @@ export function GuideDialog(): React.JSX.Element {
               </TabsTrigger>
               <TabsTrigger value="interop" className="flex-1">
                 Import / Export / Share
+              </TabsTrigger>
+              <TabsTrigger value="agent" className="flex-1">
+                AI Agent Instructions
               </TabsTrigger>
             </TabsList>
           </div>
@@ -351,6 +394,15 @@ export function GuideDialog(): React.JSX.Element {
                 <strong>Architecture Health &amp; SPOF Linter</strong> icon in the left bar to check
                 for Single Points of Failure and compute your critical-path latency!
               </div>
+              <div className="rounded-lg border bg-muted/25 p-3 text-xs leading-relaxed text-muted-foreground">
+                <strong className="text-foreground">Arrows, custom types &amp; what-if:</strong>{' '}
+                Select a connection and drag its end dots to attach it anywhere on a node&apos;s
+                border (double-click a dot for automatic). Use{' '}
+                <em>＋ New / manage custom types…</em> in a node or connection&apos;s type list for
+                sheet-specific kinds. Click <strong>Fail</strong> in a node&apos;s Details (or
+                right-click → Simulate failure) to see what becomes unreachable and how latency
+                changes.
+              </div>
             </TabsContent>
 
             <TabsContent value="interop" className="mt-0 space-y-3 text-xs leading-relaxed">
@@ -369,7 +421,9 @@ export function GuideDialog(): React.JSX.Element {
                   Export or import <code>.excalidraw</code>, <code>.drawio</code>,{' '}
                   <code>.mmd</code> (Mermaid), <code>.flowforge.json</code>, and multi-sheet{' '}
                   <code>.flowforge-workbook.json</code> files. You can also paste{' '}
-                  <code>docker-compose.yml</code> or OpenAPI JSON to generate system diagrams.
+                  <code>docker-compose.yml</code>, Kubernetes manifests, Terraform, CloudFormation,
+                  OpenAPI JSON, Structurizr DSL or PlantUML / C4 to generate system diagrams. Every
+                  import opens a preview first.
                 </p>
               </div>
               <div className="rounded-lg border bg-card p-3.5">
@@ -379,6 +433,100 @@ export function GuideDialog(): React.JSX.Element {
                   into the URL (<code>#state=...</code>). Anyone who opens the link gets the full
                   diagram without needing an account or server.
                 </p>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="agent" className="mt-0 space-y-3 text-xs leading-relaxed">
+              <div className="rounded-xl border border-primary/25 bg-primary/5 p-3.5">
+                <h3 className="flex items-center gap-1.5 font-semibold text-foreground">
+                  <Bot className="size-4 text-primary" />
+                  Let any AI agent build your diagram
+                </h3>
+                <p className="mt-1 text-muted-foreground">
+                  Download the complete build instructions and give them to Claude, ChatGPT,
+                  Copilot, Cursor, or any other AI agent along with what you want drawn. The agent
+                  returns a <code>.flowforge-workbook.json</code> file that imports as fully
+                  editable sheets — nodes, connections, frames, I/O cards, KPIs, capacity badges,
+                  preview stories, comments and more.
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => downloadAgentInstructions('md')}>
+                    <FileText /> Download instructions (.md)
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => downloadAgentInstructions('txt')}>
+                    <FileText /> Download as .txt
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void copyAgentInstructions()}>
+                    <Copy /> Copy to clipboard
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={downloadAgentExampleWorkbook}>
+                    <FileJson /> Example workbook (.json)
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={downloadImportJsonSchema}>
+                    <FileCheck2 /> JSON Schema (flowforge.schema.json)
+                  </Button>
+                  {!readOnly && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        setOpen(false);
+                        useUiStore.getState().setJsonImportOpen(true);
+                      }}
+                    >
+                      <ClipboardPaste /> Paste agent reply &amp; import
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-card p-3.5">
+                <h3 className="font-semibold text-foreground">How it works</h3>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-4 text-muted-foreground">
+                  <li>Download or copy the instructions above.</li>
+                  <li>
+                    Paste them into your AI agent and describe the diagram (a prompt template is
+                    included at the end of the file).
+                  </li>
+                  <li>
+                    Click <strong>Paste agent reply &amp; import</strong> (or{' '}
+                    <strong>Export → Paste JSON / AI agent reply…</strong>) and paste the whole
+                    answer — the JSON is extracted for you.
+                  </li>
+                  <li>
+                    Or save it as <code>my-diagram.flowforge-workbook.json</code> and use{' '}
+                    <strong>Export → Import (.flowforge.json / …)</strong>. Every sheet is added as
+                    a new tab, and an import report lists any connection dropped because it pointed
+                    at a missing node.
+                  </li>
+                  <li>
+                    Editors &amp; agents can validate the file first against{' '}
+                    <code>flowforge.schema.json</code>.
+                  </li>
+                  <li>
+                    If the import reports an error path (e.g. <code>boards.0.nodes.3.category</code>
+                    ), paste it back to the agent and ask it to fix the file.
+                  </li>
+                </ol>
+              </div>
+
+              <div className="rounded-lg border bg-card p-3.5">
+                <h3 className="font-semibold text-foreground">What the instructions cover</h3>
+                <ul className="mt-1.5 grid gap-x-4 gap-y-0.5 text-muted-foreground sm:grid-cols-2">
+                  {AGENT_COVERAGE.map((item) => (
+                    <li key={item} className="flex gap-1.5">
+                      <span className="text-primary">•</span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-lg border bg-muted/25 p-3.5 text-muted-foreground">
+                <strong className="text-foreground">Why JSON?</strong> The FlowForge JSON format is
+                the only one that carries everything — categories, I/O, KPIs, capacity, frames,
+                stories and comments. Mermaid, Excalidraw and Draw.io imports keep only shapes,
+                text and arrows, so ask agents for <code>.flowforge-workbook.json</code>.
               </div>
             </TabsContent>
           </div>

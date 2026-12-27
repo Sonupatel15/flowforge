@@ -43,16 +43,15 @@ async function decompressText(encoded: string): Promise<string> {
 
 /** Encodes a sheet into a zero-backend shareable URL hash (`#state=...`) for static Cloudflare Pages hosting. */
 export async function buildCompressedShareUrl(board: CreateBoardInput): Promise<string> {
+  // Everything the sheet holds travels in the link (tab colour, folder, comments, pen strokes,
+  // custom types, health rules…); only very large embedded images are dropped.
   const compact: CreateBoardInput = {
-    name: board.name,
-    description: board.description,
+    ...board,
     nodes: board.nodes?.map((n) => ({
       ...n,
       // Omit huge embedded images from URL hash to keep links shareable
       imageUrl: n.imageUrl && n.imageUrl.length > 8000 ? null : n.imageUrl,
     })),
-    edges: board.edges,
-    stories: board.stories,
   };
   const encoded = await compressText(JSON.stringify(compact));
   return `${window.location.origin}/#state=${encoded}`;

@@ -4,39 +4,63 @@ import {
   ArrowDownWideNarrow,
   ArrowRightLeft,
   Blocks,
+  Boxes,
   Brush,
+  Cloud,
+  Code2,
+  Container,
+  Eraser,
   FileCode2,
+  FileJson,
   Filter,
   Flame,
   Grid3X3,
   Hand,
+  Heading1,
+  Highlighter,
   Link2,
+  ListTree,
   type LucideIcon,
   Map as MapIcon,
   Maximize,
   MessageSquare,
   MessageSquareOff,
   MousePointer2,
+  Network,
   PenTool,
   Plus,
   Redo2,
+  Rows3,
   ShieldAlert,
   SlidersHorizontal,
+  SquareDashed,
+  StickyNote,
+  Type,
   Undo2,
+  Workflow,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
-import { runAutoLayout } from '@/lib/actions';
+import { addStencilNode, addSwimlane, runAutoLayout } from '@/lib/actions';
+import { type StencilItem, SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
 import { cn, modKeyLabel } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import {
   type CanvasBackground,
   type EdgeRouting,
-  isDrawingCanvasTool,
+  type InfraImportFormat,
   useUiStore,
 } from '@/store/uiStore';
 
@@ -75,6 +99,111 @@ function ToolButton({
       </Button>
     </Tooltip>
   );
+}
+
+const INFRA_VARIANTS: Array<{
+  id: string;
+  format: InfraImportFormat;
+  label: string;
+  description: string;
+  icon: LucideIcon;
+}> = [
+  { id: 'compose', format: 'compose', label: 'Docker Compose', description: 'Services & depends_on', icon: Container },
+  { id: 'kubernetes', format: 'kubernetes', label: 'Kubernetes manifests', description: 'Ingress → Service → Deployment', icon: Boxes },
+  { id: 'terraform', format: 'terraform', label: 'Terraform (HCL)', description: 'Resources & references', icon: Cloud },
+  { id: 'cloudformation', format: 'cloudformation', label: 'AWS CloudFormation', description: 'Resources, Ref / GetAtt / DependsOn', icon: Cloud },
+  { id: 'openapi', format: 'openapi', label: 'OpenAPI / Swagger', description: 'Endpoints grouped by tag', icon: Network },
+  { id: 'structurizr', format: 'structurizr', label: 'Structurizr DSL (C4)', description: 'People, systems, containers', icon: Workflow },
+  { id: 'plantuml', format: 'plantuml', label: 'PlantUML / C4-PlantUML', description: 'Component & C4 diagrams', icon: Workflow },
+];
+
+interface ToolVariant {
+  id: string;
+  label: string;
+  description?: string;
+  shortcut?: string;
+  icon: LucideIcon;
+  active?: boolean;
+  onSelect: () => void;
+}
+
+interface ToolGroupButtonProps {
+  label: string;
+  description: string;
+  /** Icon shown when no variant is active. */
+  icon: LucideIcon;
+  variants: ToolVariant[];
+}
+
+/**
+ * One toolbar button for a tool with 3+ variants (pen/highlighter/eraser, element kinds,
+ * import formats…). Clicking opens the list to the right; the button shows the active
+ * variant's icon, and a corner mark signals that more options are inside.
+ */
+function ToolGroupButton({
+  label,
+  description,
+  icon,
+  variants,
+}: ToolGroupButtonProps): React.JSX.Element {
+  const activeVariant = variants.find((variant) => variant.active);
+  const Icon = activeVariant?.icon ?? icon;
+  return (
+    <DropdownMenu>
+      <Tooltip content={label} description={description} side="right">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant={activeVariant ? 'secondary' : 'ghost'}
+            size="icon"
+            aria-label={`${label} — ${variants.length} options`}
+            aria-haspopup="menu"
+            className={cn(
+              'relative size-10 shrink-0 sm:size-11',
+              activeVariant && 'bg-primary/15 text-primary ring-1 ring-primary/40',
+            )}
+          >
+            <Icon className="size-5" />
+            <span
+              aria-hidden
+              className="absolute bottom-1 right-1 size-1.5 bg-current opacity-60 [clip-path:polygon(100%_0,100%_100%,0_100%)]"
+            />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent side="right" align="start" className="w-72">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        {variants.map((variant) => {
+          const VariantIcon = variant.icon;
+          return (
+            <DropdownMenuItem
+              key={variant.id}
+              onSelect={variant.onSelect}
+              className={cn('items-start gap-2 py-1.5', variant.active && 'bg-primary/10 text-primary')}
+            >
+              <VariantIcon className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm">{variant.label}</span>
+                {variant.description && (
+                  <span className="block text-[11px] leading-snug text-muted-foreground">
+                    {variant.description}
+                  </span>
+                )}
+              </span>
+              {variant.shortcut && <DropdownMenuShortcut>{variant.shortcut}</DropdownMenuShortcut>}
+            </DropdownMenuItem>
+          );
+        })}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function stencilById(id: string): StencilItem {
+  const stencil = SYSTEM_DESIGN_STENCILS.find((candidate) => candidate.id === id);
+  if (!stencil) {
+    throw new Error(`Unknown stencil ${id}`);
+  }
+  return stencil;
 }
 
 function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.Element {
@@ -225,13 +354,18 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
   );
 }
 
-function FilterPopover(): React.JSX.Element {
+function FilterPopover({ readOnly }: { readOnly: boolean }): React.JSX.Element {
   const hiddenCategories = useUiStore((state) => state.hiddenCategories);
   const hiddenEdgeTypes = useUiStore((state) => state.hiddenEdgeTypes);
+  const hiddenCustomTypes = useUiStore((state) => state.hiddenCustomTypes);
+  const toggleCustomType = useUiStore((state) => state.toggleCustomType);
+  const customNodeTypes = useGraphStore((state) => state.customNodeTypes);
+  const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   const toggleCategory = useUiStore((state) => state.toggleCategory);
   const toggleEdgeType = useUiStore((state) => state.toggleEdgeType);
   const resetFilters = useUiStore((state) => state.resetFilters);
-  const activeFilterCount = hiddenCategories.length + hiddenEdgeTypes.length;
+  const activeFilterCount =
+    hiddenCategories.length + hiddenEdgeTypes.length + hiddenCustomTypes.length;
 
   return (
     <Popover>
@@ -299,6 +433,45 @@ function FilterPopover(): React.JSX.Element {
             </label>
           ))}
         </section>
+        {(customNodeTypes.length > 0 || customEdgeTypes.length > 0) && (
+          <section className="space-y-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              This sheet&apos;s custom types
+            </h3>
+            {customNodeTypes.map((type) => (
+              <label key={`n:${type.id}`} className="flex cursor-pointer items-center gap-2 text-sm">
+                <span className="size-3 rounded-full" style={{ backgroundColor: type.color }} />
+                <span className="flex-1">{type.label}</span>
+                <Switch
+                  checked={!hiddenCustomTypes.includes(`n:${type.id}`)}
+                  onCheckedChange={() => toggleCustomType(`n:${type.id}`)}
+                  aria-label={`Show ${type.label} nodes`}
+                />
+              </label>
+            ))}
+            {customEdgeTypes.map((type) => (
+              <label key={`e:${type.id}`} className="flex cursor-pointer items-center gap-2 text-sm">
+                <span className="h-1 w-4 rounded" style={{ backgroundColor: type.color }} />
+                <span className="flex-1">{type.label}</span>
+                <Switch
+                  checked={!hiddenCustomTypes.includes(`e:${type.id}`)}
+                  onCheckedChange={() => toggleCustomType(`e:${type.id}`)}
+                  aria-label={`Show ${type.label} connections`}
+                />
+              </label>
+            ))}
+          </section>
+        )}
+        {!readOnly && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="w-full"
+            onClick={() => useUiStore.getState().setCustomTypesOpen(true)}
+          >
+            Manage custom types…
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
@@ -330,6 +503,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
   const sketchMode = useUiStore((state) => state.sketchMode);
   const setSketchMode = useUiStore((state) => state.setSketchMode);
   const showMinimap = useUiStore((state) => state.showMinimap);
+  const outlineOpen = useUiStore((state) => state.outlineOpen);
   const setShowMinimap = useUiStore((state) => state.setShowMinimap);
   const trafficSimulation = useUiStore((state) => state.trafficSimulation);
   const setTrafficSimulation = useUiStore((state) => state.setTrafficSimulation);
@@ -387,12 +561,46 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
             onClick={() => setCanvasTool(canvasTool === 'laser' ? 'select' : 'laser')}
           />
           {!readOnly && (
-            <ToolButton
-              label="Freehand Pen & Highlighter (D)"
-              description="Draw freehand sketches, circles, or highlights directly on the sheet."
+            <ToolGroupButton
+              label="Draw: Pen, Highlighter & Eraser"
+              description="Freehand sketches, highlights and erasing directly on the sheet."
               icon={Brush}
-              active={isDrawingCanvasTool(canvasTool)}
-              onClick={() => setCanvasTool(isDrawingCanvasTool(canvasTool) ? 'select' : 'pen')}
+              variants={[
+                {
+                  id: 'pen',
+                  label: 'Pen',
+                  description: 'Freehand lines · hold Shift for a straight line',
+                  shortcut: 'D',
+                  icon: PenTool,
+                  active: canvasTool === 'pen',
+                  onSelect: () => setCanvasTool('pen'),
+                },
+                {
+                  id: 'highlighter',
+                  label: 'Highlighter',
+                  description: 'Translucent marker to emphasise flows',
+                  icon: Highlighter,
+                  active: canvasTool === 'highlighter',
+                  onSelect: () => setCanvasTool('highlighter'),
+                },
+                {
+                  id: 'eraser',
+                  label: 'Eraser',
+                  description: 'Drag across strokes to remove them',
+                  shortcut: 'E',
+                  icon: Eraser,
+                  active: canvasTool === 'eraser',
+                  onSelect: () => setCanvasTool('eraser'),
+                },
+                {
+                  id: 'stop',
+                  label: 'Stop drawing',
+                  description: 'Back to Select & Move',
+                  shortcut: 'V',
+                  icon: MousePointer2,
+                  onSelect: () => setCanvasTool('select'),
+                },
+              ]}
             />
           )}
           <ToolButton
@@ -418,17 +626,88 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
 
       {!readOnly && (
         <>
-          <ToolButton
-            label="Add Role / Rich I/O Card (N)"
-            description="Create a detailed card with custom uploaded logo, Inputs, Outputs, and KPIs."
+          <ToolGroupButton
+            label="Add Element"
+            description="Role cards, text labels, headings, sticky notes, code blocks, swimlanes and frames."
             icon={Plus}
-            onClick={() => useUiStore.getState().setCreateRoleOpen(true)}
+            variants={[
+              {
+                id: 'role',
+                label: 'Role / Rich I/O Card',
+                description: 'Logo, inputs, outputs & KPIs',
+                shortcut: 'N',
+                icon: Plus,
+                onSelect: () => useUiStore.getState().setCreateRoleOpen(true),
+              },
+              {
+                id: 'heading',
+                label: 'Heading',
+                description: 'Large section title',
+                icon: Heading1,
+                onSelect: () =>
+                  addStencilNode({ ...stencilById('text-label'), label: 'Heading', subtitle: '' }),
+              },
+              {
+                id: 'text',
+                label: 'Text Label',
+                description: 'Annotation or caption',
+                icon: Type,
+                onSelect: () => addStencilNode(stencilById('text-label')),
+              },
+              {
+                id: 'sticky',
+                label: 'Sticky Note',
+                description: 'Notes, assumptions, open questions',
+                icon: StickyNote,
+                onSelect: () => addStencilNode(stencilById('sticky-yellow')),
+              },
+              {
+                id: 'code',
+                label: 'Code / SQL / JSON Block',
+                description: 'Payloads, schemas and queries',
+                icon: Code2,
+                onSelect: () => addStencilNode(stencilById('shape-code-block')),
+              },
+              {
+                id: 'lane',
+                label: 'Swimlane',
+                description: 'One lane per actor; grows to fit its nodes',
+                icon: Rows3,
+                onSelect: () => addSwimlane(),
+              },
+              {
+                id: 'frame',
+                label: 'Group Frame',
+                description: 'Container that moves its contents',
+                icon: SquareDashed,
+                onSelect: () => addStencilNode(stencilById('frame-vpc')),
+              },
+            ]}
           />
-          <ToolButton
-            label="Mermaid to Diagram"
-            description="Paste Mermaid flowchart syntax to auto-generate an editable diagram sheet."
+          <ToolGroupButton
+            label="Import & Generate"
+            description="Generate sheets from Mermaid, AI agent JSON, or infrastructure / architecture code."
             icon={FileCode2}
-            onClick={() => useUiStore.getState().setMermaidDialogOpen(true)}
+            variants={[
+              {
+                id: 'mermaid',
+                label: 'Mermaid to Diagram',
+                description: 'Flowchart / graph syntax',
+                icon: FileCode2,
+                onSelect: () => useUiStore.getState().setMermaidDialogOpen(true),
+              },
+              {
+                id: 'json',
+                label: 'Paste JSON / AI agent reply',
+                description: 'FlowForge workbook or sheet JSON',
+                icon: FileJson,
+                onSelect: () => useUiStore.getState().setJsonImportOpen(true),
+              },
+              ...INFRA_VARIANTS.map((variant) => ({
+                ...variant,
+                onSelect: () => useUiStore.getState().openInfraImport(variant.format),
+              })),
+            ]}
           />
           <ToolButton
             label="Auto-Layout Top-Down (L)"
@@ -466,7 +745,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
         </>
       )}
       {is2D && <CanvasOptionsPopover readOnly={readOnly} />}
-      <FilterPopover />
+      <FilterPopover readOnly={readOnly} />
       <Tooltip
         content={showComments ? 'Hide Comments' : 'Show Comments'}
         description={`Toggle reviewer comment badges on nodes (${openCommentCount} open).`}
@@ -494,6 +773,13 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
         icon={MapIcon}
         active={showMinimap}
         onClick={() => setShowMinimap(!showMinimap)}
+      />
+      <ToolButton
+        label={outlineOpen ? 'Hide Outline (Alt+O)' : 'Show Outline (Alt+O)'}
+        description="A keyboard and screen-reader friendly tree of lanes, frames, nodes and connections."
+        icon={ListTree}
+        active={outlineOpen}
+        onClick={() => useUiStore.getState().setOutlineOpen(!outlineOpen)}
       />
       <ToolButton
         label="Fit to View (F)"

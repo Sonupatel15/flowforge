@@ -12,6 +12,9 @@ import type {
   CreateCommentInputSchema,
   CreateEdgeInputSchema,
   CreateNodeInputSchema,
+  CustomEdgeTypeSchema,
+  CustomNodeTypeSchema,
+  EdgeAnchorSchema,
   EdgeDirectionSchema,
   EdgeStyleSchema,
   EdgeTypeSchema,
@@ -19,6 +22,7 @@ import type {
   FontFamilySchema,
   FontSizeSchema,
   FreehandStrokeSchema,
+  HealthRuleSchema,
   NodeCategorySchema,
   NodeShapeSchema,
   PositionSchema,
@@ -51,6 +55,11 @@ export type TableColumn = z.infer<typeof TableColumnSchema>;
 export type SystemMeta = z.infer<typeof SystemMetaSchema>;
 export type FreehandStroke = z.infer<typeof FreehandStrokeSchema>;
 export type BoardVersion = z.infer<typeof BoardVersionSchema>;
+export type EdgeAnchor = z.infer<typeof EdgeAnchorSchema>;
+export type AnchorSide = EdgeAnchor['side'];
+export type CustomNodeType = z.infer<typeof CustomNodeTypeSchema>;
+export type CustomEdgeType = z.infer<typeof CustomEdgeTypeSchema>;
+export type HealthRule = z.infer<typeof HealthRuleSchema>;
 
 export type RoleNode = z.infer<typeof RoleNodeSchema>;
 export type ConnectionEdge = z.infer<typeof ConnectionEdgeSchema>;

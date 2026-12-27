@@ -21,6 +21,8 @@ import {
 } from 'react';
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
+import { fitSwimlanes } from '@/lib/actions';
+import { containerCostTotal, formatCost } from '@/lib/cost';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -256,11 +258,18 @@ function surfaceStyleFor(
   return style;
 }
 
+/** Containers need room for their header; everything else can shrink to 100px. */
+const MIN_RESIZE_WIDTH: Partial<Record<string, number>> = { frame: 200, lane: 300 };
+
 function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>): React.JSX.Element {
-  const { role, dimmed, readOnly, isConnectSource } = data;
+  const { role, dimmed, readOnly, isConnectSource, failureState } = data;
   const showCardIO = useUiStore((state) => state.showCardIO);
   const showCardValue = useUiStore((state) => state.showCardValue);
   const showComments = useUiStore((state) => state.showComments);
+  // Frames and lanes show the summed monthly cost of the nodes inside them.
+  const containerCost = useGraphStore((state) =>
+    role.shape === 'frame' || role.shape === 'lane' ? containerCostTotal(role, state.nodes) : null,
+  );
   const openCommentCount = useGraphStore(
     (state) =>
       state.comments.filter(
@@ -314,12 +323,14 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       },
       `resize-${id}`,
     );
+    // Lanes grow around resized nodes; stacked lanes stay aligned after a lane is resized.
+    fitSwimlanes();
   };
 
   const resizer = (
     <NodeResizer
       isVisible={Boolean(selected && !readOnly && !locked)}
-      minWidth={shape === 'frame' ? 200 : 100}
+      minWidth={MIN_RESIZE_WIDTH[shape] ?? 100}
       minHeight={shape === 'text' ? 36 : 56}
       lineClassName="!border-primary"
       handleClassName="!size-2.5 !rounded-sm !border-primary !bg-background"
@@ -342,6 +353,20 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
 
   const badges = (
     <>
+      {failureState && (
+        <span
+          className={cn(
+            'absolute -bottom-2.5 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white shadow',
+            failureState === 'down' && 'bg-red-600',
+            failureState === 'unreachable' && 'bg-orange-500',
+            failureState === 'slower' && 'bg-amber-500',
+          )}
+        >
+          {failureState === 'down' && 'Down (what-if)'}
+          {failureState === 'unreachable' && 'Unreachable'}
+          {failureState === 'slower' && 'Slower route'}
+        </span>
+      )}
       {locked && (
         <span
           className="absolute -left-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm"
@@ -366,6 +391,9 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
     selected && 'shadow-lg ring-2 ring-primary',
     isConnectSource && 'shadow-lg ring-2 ring-emerald-500 ring-offset-2 ring-offset-background',
     dimmed && 'opacity-20',
+    failureState === 'down' && 'outline outline-2 outline-offset-2 outline-red-500',
+    failureState === 'unreachable' && 'outline-dashed outline-2 outline-offset-2 outline-orange-500',
+    failureState === 'slower' && 'outline-dashed outline-2 outline-offset-2 outline-amber-400',
     fontCls,
   );
 
@@ -373,7 +401,11 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   const sysMeta = role.sysMeta;
   const hasSysMeta = Boolean(
     sysMeta &&
-      (sysMeta.qps || sysMeta.latencyMs != null || sysMeta.storage || sysMeta.replicas != null),
+      (sysMeta.qps ||
+        sysMeta.latencyMs != null ||
+        sysMeta.storage ||
+        sysMeta.replicas != null ||
+        (sysMeta.costMonthly ?? 0) > 0),
   );
 
   const footerMeta = (reactionEntries.length > 0 || hasSysMeta) && (
@@ -398,6 +430,14 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
           {sysMeta.storage && (
             <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white shadow">
               {sysMeta.storage}
+            </span>
+          )}
+          {(sysMeta.costMonthly ?? 0) > 0 && (
+            <span
+              className="rounded bg-slate-700 px-1.5 py-0.5 text-[9px] font-bold text-white shadow"
+              title="Estimated monthly cost"
+            >
+              {formatCost(sysMeta.costMonthly ?? 0)}
             </span>
           )}
         </div>
@@ -570,6 +610,50 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   }
 
   /* ---------- Frame / Cloud Boundary Container ---------- */
+  if (shape === 'lane') {
+    return (
+      <div
+        className={cn(
+          'flowforge-shape-surface group relative flex overflow-hidden rounded-md transition-[box-shadow,opacity] duration-200',
+          commonRing,
+        )}
+        style={{
+          width,
+          height: height ?? defaultSize.defaultHeight,
+          backgroundColor: `${color}0d`,
+          border: `${Math.max(1, strokeWidth)}px solid ${color}55`,
+          opacity: opacity / 100,
+        }}
+        aria-label={`Swimlane: ${role.title}`}
+      >
+        {resizer}
+        {badges}
+        <div
+          className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r py-2"
+          style={{ backgroundColor: `${color}1f`, borderColor: `${color}55`, color }}
+        >
+          <RoleAvatar icon={role.icon} color={color} className="size-4" />
+          <div className="min-h-0 flex-1 overflow-hidden text-xs font-semibold [writing-mode:vertical-rl] [transform:rotate(180deg)]">
+            <InlineTitle nodeId={id} title={role.title} readOnly={readOnly || locked} />
+          </div>
+        </div>
+        <div className="pointer-events-none min-w-0 flex-1 px-3 pt-1.5">
+          {descriptionPreview && (
+            <p className="truncate text-[11px] text-muted-foreground">{descriptionPreview}</p>
+          )}
+        </div>
+        {containerCost !== null && containerCost > 0 && (
+          <span
+            className="absolute right-2 top-1.5 rounded-full border bg-background/90 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+            title="Total estimated monthly cost of the nodes in this lane"
+          >
+            {formatCost(containerCost)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
   if (shape === 'frame') {
     return (
       <div
@@ -592,6 +676,14 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
         >
           <RoleAvatar icon={role.icon} color={color} className="size-3.5" />
           <InlineTitle nodeId={id} title={role.title} readOnly={readOnly || locked} />
+          {containerCost !== null && containerCost > 0 && (
+            <span
+              className="ml-1 rounded-full bg-background/80 px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground"
+              title="Total estimated monthly cost of the nodes inside this frame"
+            >
+              {formatCost(containerCost)}
+            </span>
+          )}
         </div>
         {descriptionPreview && (
           <p className="px-3 pt-1 text-[11px] text-muted-foreground">{descriptionPreview}</p>
