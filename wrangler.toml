@@ -36,26 +36,24 @@ APP_URL = "https://flowforge.sonupatel.dev"
 GOOGLE_CLIENT_ID = ""
 
 # ---------------------------------------------------------------------------------------------
-# PREVIEW environment for pull requests / non-main branches: a separate Worker
-# ("flowforge-preview") with its OWN D1 database, so PR builds never touch production data.
+# WORKER PREVIEWS for pull requests / non-main branches (same `flowforge` Worker, per-PR URLs).
 # Deployed by `pnpm cf:deploy:preview` (CLOUDFLARE_DEPLOYMENT.md, section 0B).
-# Bindings and vars are not inherited from the top level, so they are repeated here. APP_URL is
-# left unset so emailed links use the preview's own address.
+# Previews do not inherit production settings: they bind to the separate `flowforge-preview` D1
+# database, get an isolated `BoardRoom` Durable Object namespace automatically per PR, and leave
+# APP_URL empty so emailed links use the preview's own address.
+# MAIL_SENDERS is set once in the Previews Base configuration (dashboard or
+# `npx wrangler preview base-config secret put MAIL_SENDERS`).
 # ---------------------------------------------------------------------------------------------
-[env.preview]
-name = "flowforge-preview"
-
-# MAIL_SENDERS is added as a Secret on the flowforge-preview Worker in the dashboard.
-[env.preview.vars]
+[previews.vars]
 APP_URL = ""            # empty = links in emails use the preview's own address
 GOOGLE_CLIENT_ID = ""
 
-[[env.preview.d1_databases]]
+[[previews.d1_databases]]
 binding = "DB"
 database_name = "flowforge-preview"
 database_id = "350e6e71-fb72-4317-9b59-f4017c2e915c"
 migrations_dir = "db/migrations"
 
-[[env.preview.durable_objects.bindings]]
+[[previews.durable_objects.bindings]]
 name = "BOARD_ROOMS"
 class_name = "BoardRoom"

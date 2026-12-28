@@ -17,7 +17,8 @@ This project is deployed to **Cloudflare Workers (Static Assets / Workers Builds
 | **Root Directory** | `/` |
 | **Build Command** | `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` |
 | **Deploy Command** | `pnpm cf:deploy` (applies `db/migrations` to the production D1, then `wrangler deploy`) |
-| **Builds for non-production branches** | **Off** on this Worker. PRs build on the separate `flowforge-preview` Worker, which has its own D1 ([Section 0B](#0b-database-migrations-and-pr-previews-separate-database)) |
+| **Builds for non-production branches** | **On** (using **Worker Previews** on the same `flowforge` Worker, with its own `flowforge-preview` D1 and isolated `BoardRoom` Durable Object per PR — see [Section 0B](#0b-database-migrations-and-pr-previews-separate-database)) |
+| **Preview Command** | `pnpm cf:deploy:preview` (applies `db/migrations` to `flowforge-preview` D1, then `wrangler preview`) |
 | **pnpm** | Pinned in `package.json` → `"packageManager": "pnpm@10.34.10"` |
 | **Custom Domain** | `flowforge.sonupatel.dev` (`*.flowforge.sonupatel.dev` for previews) — Type: **Production and Preview**, Zone: `sonupatel.dev` |
 | **Default `*.workers.dev` URLs** | Disabled (traffic served exclusively via `flowforge.sonupatel.dev`) |
@@ -61,12 +62,12 @@ Signed-out visitors keep the old behaviour: sheets stay in the browser (IndexedD
 | What | Value | Where it is set |
 | --- | --- | --- |
 | Production Worker | `flowforge` → `https://flowforge.sonupatel.dev` | `name` in `wrangler.toml` |
-| Preview Worker (PRs) | `flowforge-preview` → `https://flowforge-preview.<your-account>.workers.dev` | `[env.preview] name` in `wrangler.toml` |
+| PR Previews (same Worker) | `flowforge` Worker Previews → `https://<branch>.flowforge.sonupatel.dev` | `[previews]` block in `wrangler.toml` |
 | Production D1 | name `flowforge`, ID `b68575fa-ccfa-4d83-b108-4f2dd8e9eab8` | `wrangler.toml` → `[[d1_databases]]` ✅ already filled in |
-| Preview D1 | name `flowforge-preview`, ID `350e6e71-fb72-4317-9b59-f4017c2e915c` | `wrangler.toml` → `[[env.preview.d1_databases]]` ✅ already filled in |
-| `APP_URL` (links in emails) | `https://flowforge.sonupatel.dev` (preview: empty, so it uses its own address) | `wrangler.toml` → `[vars]` ✅ already filled in |
-| `GOOGLE_CLIENT_ID` | your OAuth client ID, e.g. `1234567890-abc.apps.googleusercontent.com` | `wrangler.toml` → `[vars]` **and** `[env.preview.vars]`, currently `""` (Google button hidden until set) |
-| `MAIL_SENDERS` | JSON below, with display name `FlowForge` | Dashboard Secret on **both** Workers |
+| Preview D1 | name `flowforge-preview`, ID `350e6e71-fb72-4317-9b59-f4017c2e915c` | `wrangler.toml` → `[[previews.d1_databases]]` & `wrangler.preview-migrations.toml` ✅ already filled in |
+| `APP_URL` (links in emails) | `https://flowforge.sonupatel.dev` (previews: empty, so each PR uses its own address) | `wrangler.toml` → `[vars]` & `[previews.vars]` ✅ already filled in |
+| `GOOGLE_CLIENT_ID` | your OAuth client ID, e.g. `1234567890-abc.apps.googleusercontent.com` | `wrangler.toml` → `[vars]` **and** `[previews.vars]`, currently `""` (Google button hidden until set) |
+| `MAIL_SENDERS` | JSON below, with display name `FlowForge` | Dashboard Secret on `flowforge` (Production **and** Previews Base configuration) |
 
 What the names in `wrangler.toml` mean:
 
@@ -248,70 +249,63 @@ db/migrations/
 | `pnpm db:migrate:prod` / `pnpm db:migrate:preview` | Applies pending migrations without deploying |
 | `pnpm db:migrate:local` | Applies them to the local D1 used by `npx wrangler dev` |
 
-### One-time setup: the preview Worker for pull requests
+### One-time setup: Worker Previews for pull requests (same `flowforge` Worker)
 
-PR builds go to a **separate Worker, `flowforge-preview`**, bound to the `flowforge-preview` database, so PRs can never write to production data. Cloudflare connects a Git repository to one Worker per connection, so you connect the same repository a second time:
+PR builds run as **Cloudflare Worker Previews** on the **same `flowforge` Worker**, bound to the separate `flowforge-preview` D1 database (`[[previews.d1_databases]]`) with an automatically isolated `BoardRoom` Durable Object namespace per PR. No second Worker is needed (you can delete any old `flowforge-preview` Worker).
 
-1. The preview database already exists, and its ID is in `wrangler.toml` (Section 0A).
-2. **Workers & Pages → Create → Import a repository**, then pick the same GitHub repository. Name the Worker **`flowforge-preview`**.
-3. Fill in the build settings:
+1. The preview D1 database already exists, and its ID is in `wrangler.toml` (`[[previews.d1_databases]]`) and `wrangler.preview-migrations.toml`.
+2. Open **dash.cloudflare.com → Workers & Pages → `flowforge` → Settings → Build**.
+3. If you see the **Set up Worker Previews** banner (for existing Workers previously using `wrangler versions upload`), click **Set up → Switch to Worker Previews**.
+4. Set the build settings:
 
    | Field | Value |
    | --- | --- |
-   | **Build command** | `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` (same as production) |
-   | **Deploy command** | `pnpm cf:deploy:preview` |
-   | **Non-production branch deploy command** | `pnpm cf:deploy:preview` |
-   | **Builds for non-production branches** | **On** |
+   | **Build command** | `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` |
+   | **Deploy command** | `pnpm cf:deploy` |
+   | **Enable Preview Builds** (non-production branches) | **On** |
+   | **Preview command** | `pnpm cf:deploy:preview` *(if Cloudflare requires `wrangler preview` literally in the command field, use `pnpm db:migrate:preview && pnpm --filter @flowforge/worker exec wrangler preview --config ../../wrangler.toml`)* |
    | **Build variables** | `NODE_VERSION` = `24` |
 
-4. Add the `MAIL_SENDERS` **Secret** in **Workers & Pages → flowforge-preview → Settings → Variables and Secrets** (Section 0A, Step 3). Nothing else goes in the dashboard: `GOOGLE_CLIENT_ID` and `APP_URL` come from `[env.preview.vars]` in `wrangler.toml`.
-5. In **flowforge → Settings → Build**, turn **Builds for non-production branches** **Off**, so the production Worker builds only `main`.
+5. Add `MAIL_SENDERS` to the **Previews Base configuration** so every new PR Preview inherits it:
+   - In the dashboard: **Workers & Pages → `flowforge` → Settings → Variables and Secrets → Previews (Base)** → **+ Add** (Type: **Secret**, Name: `MAIL_SENDERS`), **or**
+   - Via CLI: `npx wrangler preview base-config secret put MAIL_SENDERS`.
+   - `APP_URL` and `GOOGLE_CLIENT_ID` come automatically from `[previews.vars]` in `wrangler.toml`.
 
-The preview is then served at `https://flowforge-preview.<your-account>.workers.dev`. To use a nicer address, add a Custom Domain such as `preview-flowforge.sonupatel.dev` under **flowforge-preview → Settings → Domains & Routes**.
-
-- **One preview at a time:** every PR push redeploys the same preview Worker, so the last pushed branch is what it shows. Its database is shared by all PRs and is for test data only.
-- **Main builds of the preview Worker:** pushes to `main` also redeploy the preview, which keeps it current. Turn off its production-branch builds if you prefer.
-- **If Cloudflare refuses** to build `flowforge-preview` because the Worker name differs from `name = "flowforge"` in `wrangler.toml`: the deploy commands still target the right Worker through `--env preview`. Alternatively, run `pnpm cf:deploy:preview` from a GitHub Action with a `CLOUDFLARE_API_TOKEN` secret.
+Every PR push now creates its own isolated Preview URL (`https://<branch>.flowforge.sonupatel.dev` and `https://<branch>-flowforge.<your-account>.workers.dev`) and posts the link in the PR comment — using `flowforge-preview` D1 so PRs never touch production data.
 
 ---
 
 ## 0C. Checklist: Exactly What to Set Where
 
-Do these once, then merge the PR to `main`.
+Do these once on the **`flowforge`** Worker (dash.cloudflare.com → Workers & Pages → **flowforge**).
 
-**A. Production Worker `flowforge`** (dash.cloudflare.com → Workers & Pages → **flowforge**)
-
-| # | Where | What |
-| --- | --- | --- |
-| 1 | Settings → **Build** → Build command | `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` |
-| 2 | Settings → **Build** → Deploy command | `pnpm cf:deploy` (replaces `npx wrangler deploy`; without this the tables are never created) |
-| 3 | Settings → **Build** → Builds for non-production branches | **Off** |
-| 4 | Settings → **Build** → Variables | `NODE_VERSION` = `24`; delete `PNPM_VERSION` (pnpm is pinned in `package.json`) |
-| 5 | Settings → **Variables and Secrets** | Add Secret `MAIL_SENDERS` (Section 0A, Step 3) |
-| 6 | Settings → **Variables and Secrets** | Remove any old **Text** `GOOGLE_CLIENT_ID` / `APP_URL` entries (they now come from `wrangler.toml`) |
-
-**B. Preview Worker `flowforge-preview`** (Workers & Pages → Create → Import a repository → same repo, name `flowforge-preview`)
+**A. Build & Preview settings (`flowforge`)**
 
 | # | Where | What |
 | --- | --- | --- |
-| 7 | Build command | Same as #1 |
-| 8 | Deploy command **and** Non-production branch deploy command | `pnpm cf:deploy:preview` |
-| 9 | Builds for non-production branches | **On** |
-| 10 | Build variables | `NODE_VERSION` = `24` |
-| 11 | Settings → **Variables and Secrets** | Add Secret `MAIL_SENDERS` (same value as #5) |
+| 1 | Settings → **Build** → **Set up Worker Previews** banner | Click **Set up → Switch to Worker Previews** (one-time switch from `wrangler versions upload`) |
+| 2 | Settings → **Build** → Build command | `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` |
+| 3 | Settings → **Build** → Deploy command | `pnpm cf:deploy` |
+| 4 | Settings → **Build** → Enable Preview Builds | **On** |
+| 5 | Settings → **Build** → Preview command | `pnpm cf:deploy:preview` *(or `pnpm db:migrate:preview && pnpm --filter @flowforge/worker exec wrangler preview --config ../../wrangler.toml`)* |
+| 6 | Settings → **Build** → Variables | `NODE_VERSION` = `24`; delete `PNPM_VERSION` (pnpm is pinned in `package.json`) |
+| 7 | Settings → **Variables and Secrets** (Production) | Add Secret `MAIL_SENDERS` (Section 0A, Step 3); remove any old **Text** `GOOGLE_CLIENT_ID` / `APP_URL` entries |
+| 8 | Settings → **Variables and Secrets** (Previews Base) | Add Secret `MAIL_SENDERS` (same value, so every PR preview inherits it) |
 
-**C. Google** (optional, for "Continue with Google")
+*(If you previously created a separate `flowforge-preview` Worker, you can delete it now.)*
 
-| # | Where | What |
-| --- | --- | --- |
-| 12 | console.cloud.google.com → APIs & Services → Credentials | Create the Web OAuth client (Section 0A, Step 4) |
-| 13 | `wrangler.toml` → `[vars]` and `[env.preview.vars]` | `GOOGLE_CLIENT_ID = "…apps.googleusercontent.com"`, committed |
-
-**D. Google Workspace** (each sender: `itfstorage2@…`, `itfstorage3@jtdfoundation.org`)
+**B. Google** (optional, for "Continue with Google")
 
 | # | Where | What |
 | --- | --- | --- |
-| 14 | myaccount.google.com → Security | 2-Step Verification on, then create a new App password "FlowForge", and put it into `MAIL_SENDERS` |
+| 9 | console.cloud.google.com → APIs & Services → Credentials | Create the Web OAuth client (Section 0A, Step 4) |
+| 10 | `wrangler.toml` → `[vars]` and `[previews.vars]` | `GOOGLE_CLIENT_ID = "…apps.googleusercontent.com"`, committed |
+
+**C. Google Workspace** (each sender: `itfstorage2@…`, `itfstorage3@jtdfoundation.org`)
+
+| # | Where | What |
+| --- | --- | --- |
+| 11 | myaccount.google.com → Security | 2-Step Verification on, then create a new App password "FlowForge", and put it into `MAIL_SENDERS` |
 
 **After merging, check:**
 
