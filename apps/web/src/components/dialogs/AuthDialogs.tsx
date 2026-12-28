@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PasswordInput } from '@/components/ui/password-input';
 import { useResolvedTheme } from '@/hooks/useTheme';
 import { authApi, useSessionStore } from '@/lib/session';
 
@@ -121,6 +122,8 @@ function SignInForm({ onDone }: { onDone: () => void }): React.JSX.Element {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Without email, a reset link can only come from the server's administrator (pnpm admin reset-link).
+  const canEmailReset = auth?.mailConfigured ?? false;
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -158,9 +161,11 @@ function SignInForm({ onDone }: { onDone: () => void }): React.JSX.Element {
           <LogIn className="size-4 text-primary" aria-hidden /> {titles[mode]}
         </DialogTitle>
         <DialogDescription>
-          {mode === 'forgot'
-            ? 'Enter your email and we will send you a link to choose a new password.'
-            : 'Keep your sheets in your account and share them with collaborators.'}
+          {mode === 'forgot' &&
+            (canEmailReset
+              ? 'Enter your email and we will send you a link to choose a new password.'
+              : 'This server cannot send emails. Ask its administrator for a password-reset link; it lets you choose a new password.')}
+          {mode !== 'forgot' && 'Keep your sheets in your account and share them with collaborators.'}
         </DialogDescription>
       </DialogHeader>
 
@@ -185,23 +190,25 @@ function SignInForm({ onDone }: { onDone: () => void }): React.JSX.Element {
           />
         </div>
       )}
-      <div className="space-y-1.5">
-        <Label htmlFor="auth-email">Email</Label>
-        <Input
-          id="auth-email"
-          type="email"
-          required
-          autoComplete="email"
-          autoFocus
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-        />
-      </div>
+      {(mode !== 'forgot' || canEmailReset) && (
+        <div className="space-y-1.5">
+          <Label htmlFor="auth-email">Email</Label>
+          <Input
+            id="auth-email"
+            type="email"
+            required
+            autoComplete="email"
+            autoFocus
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </div>
+      )}
       {mode !== 'forgot' && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between">
             <Label htmlFor="auth-password">Password</Label>
-            {mode === 'sign-in' && auth?.mailConfigured && (
+            {mode === 'sign-in' && (
               <button
                 type="button"
                 className="text-xs text-primary hover:underline"
@@ -214,9 +221,8 @@ function SignInForm({ onDone }: { onDone: () => void }): React.JSX.Element {
               </button>
             )}
           </div>
-          <Input
+          <PasswordInput
             id="auth-password"
-            type="password"
             required
             minLength={mode === 'sign-up' ? PASSWORD_MIN_LENGTH : 1}
             autoComplete={mode === 'sign-up' ? 'new-password' : 'current-password'}
@@ -232,12 +238,14 @@ function SignInForm({ onDone }: { onDone: () => void }): React.JSX.Element {
         </p>
       )}
 
-      <Button type="submit" className="w-full" disabled={busy}>
-        {busy && <Loader2 className="animate-spin" />}
-        {mode === 'sign-in' && 'Sign in'}
-        {mode === 'sign-up' && 'Create account'}
-        {mode === 'forgot' && 'Send reset link'}
-      </Button>
+      {(mode !== 'forgot' || canEmailReset) && (
+        <Button type="submit" className="w-full" disabled={busy}>
+          {busy && <Loader2 className="animate-spin" />}
+          {mode === 'sign-in' && 'Sign in'}
+          {mode === 'sign-up' && 'Create account'}
+          {mode === 'forgot' && 'Send reset link'}
+        </Button>
+      )}
 
       <p className="text-center text-xs text-muted-foreground">
         {mode === 'sign-in' ? 'New here? ' : 'Already have an account? '}
@@ -290,9 +298,8 @@ function ResetPasswordForm({ token }: { token: string }): React.JSX.Element {
       </DialogHeader>
       <div className="space-y-1.5">
         <Label htmlFor="reset-password">New password</Label>
-        <Input
+        <PasswordInput
           id="reset-password"
-          type="password"
           required
           autoFocus
           minLength={PASSWORD_MIN_LENGTH}
@@ -303,9 +310,8 @@ function ResetPasswordForm({ token }: { token: string }): React.JSX.Element {
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="reset-confirm">Repeat it</Label>
-        <Input
+        <PasswordInput
           id="reset-confirm"
-          type="password"
           required
           minLength={PASSWORD_MIN_LENGTH}
           autoComplete="new-password"
@@ -342,8 +348,17 @@ export function AuthDialogs(): React.JSX.Element | null {
     } else if (verified === '0') {
       toast.error('That confirmation link is invalid or has expired.');
     }
-    if (verified !== null || url.searchParams.has('reset')) {
+    const emailChanged = url.searchParams.get('email-changed');
+    if (emailChanged === '1') {
+      toast.success('Email changed', { description: 'Sign in with your new address from now on.' });
+    } else if (emailChanged === '0') {
+      toast.error('Your email was not changed', {
+        description: 'The link is invalid or has expired, or another account now uses that address.',
+      });
+    }
+    if (verified !== null || emailChanged !== null || url.searchParams.has('reset')) {
       url.searchParams.delete('verified');
+      url.searchParams.delete('email-changed');
       url.searchParams.delete('reset');
       window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     }

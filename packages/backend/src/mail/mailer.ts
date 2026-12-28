@@ -133,6 +133,51 @@ export function passwordResetEmail(to: string, url: string): Omit<MailMessage, '
   };
 }
 
+/** Security notice after the password was changed or reset; `url` is the app's home page. */
+export function passwordChangedEmail(to: string, url: string): Omit<MailMessage, 'from'> {
+  return {
+    to,
+    subject: 'Your FlowForge password was changed',
+    ...actionEmail({
+      heading: 'Your password was changed',
+      intro: 'The password of your FlowForge account was just changed, and your other devices were signed out.',
+      action: 'Open FlowForge',
+      url,
+      footer: 'If this was not you, use “Forgot password” on the sign-in screen right away to choose a new password.',
+    }),
+  };
+}
+
+/** Sent to the new address; the account moves to it only once the link is clicked. */
+export function confirmEmailChangeMessage(to: string, url: string): Omit<MailMessage, 'from'> {
+  return {
+    to,
+    subject: 'Confirm your new email for FlowForge',
+    ...actionEmail({
+      heading: 'Confirm your new email',
+      intro: 'Someone (hopefully you) asked to use this address for their FlowForge account. The link works once, for 24 hours.',
+      action: 'Use this email',
+      url,
+      footer: 'If you did not ask for this, ignore this email — nothing changes.',
+    }),
+  };
+}
+
+/** Security notice to the old address after the account moved to `newEmail`. */
+export function emailChangedNotice(to: string, newEmail: string, url: string): Omit<MailMessage, 'from'> {
+  return {
+    to,
+    subject: 'Your FlowForge email was changed',
+    ...actionEmail({
+      heading: 'Your email was changed',
+      intro: `Your FlowForge account now uses ${newEmail}. Sign in with that address from now on; sheets shared with this address moved with it.`,
+      action: 'Open FlowForge',
+      url,
+      footer: 'If this was not you, contact the administrator of this FlowForge site right away.',
+    }),
+  };
+}
+
 export function verifyEmailMessage(to: string, url: string): Omit<MailMessage, 'from'> {
   return {
     to,

@@ -124,6 +124,7 @@ Run all scripts from the repository root.
 | `pnpm build`     | Builds the web app (`apps/web/dist`) and the server (`apps/server/dist`)                           |
 | `pnpm start`     | Serves the built web app and the API from Express on :4000                                         |
 | `pnpm seed`      | **Resets the database** and loads the “Org Overview” seed board again                              |
+| `pnpm admin reset-link <email>` | Prints a one-time password-reset link (24 h) for an account, for servers without email. Add `--d1 --url https://your.site` for Cloudflare: it prints the `wrangler d1 execute` command to run |
 | `pnpm lint`      | ESLint for the whole repo                                                                          |
 | `pnpm format`    | Formats everything with Prettier                                                                   |
 | `pnpm typecheck` | Strict TypeScript check of every package                                                           |
@@ -338,6 +339,7 @@ flowforge/
 │  │     ├─ config.ts             Settings from .env
 │  │     ├─ sqliteDatabase.ts     better-sqlite3 adapter for SqlDatabase
 │  │     ├─ seedCli.ts            `pnpm seed`
+│  │     ├─ adminCli.ts           `pnpm admin reset-link` (password-reset links without email)
 │  │     └─ __tests__/            API, auth and mail tests (Supertest)
 │  ├─ worker/                     Cloudflare Worker host (D1 adapter, BoardRoom Durable Object)
 │  └─ web/                        React 18 + Vite + Tailwind + shadcn/ui

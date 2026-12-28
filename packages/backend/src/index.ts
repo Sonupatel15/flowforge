@@ -1,5 +1,6 @@
 export { type BackendOptions,createApiApp } from './app.js';
-export { MAX_PBKDF2_ITERATIONS } from './auth/crypto.js';
+export { AuthRepository } from './auth/authRepository.js';
+export { MAX_PBKDF2_ITERATIONS, randomToken, sha256Hex } from './auth/crypto.js';
 export { type SqlDatabase, sqliteInsertMany, sqliteUpsertMany,type SqlStatement, type SqlValue } from './db/types.js';
 export { HttpError } from './errors.js';
 export { type BoardEventBus, MemoryEventHub } from './events.js';

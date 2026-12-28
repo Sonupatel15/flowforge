@@ -147,6 +147,9 @@ Which emails are sent:
 | --- | --- | --- |
 | Someone registers with email + password | "Confirm your email for FlowForge" with a link (valid 24 h) | Until confirmed they can use their own sheets, but not sheets shared with them. Google sign-ups are confirmed automatically, so no email is sent. **No password is ever emailed.** |
 | "Forgot password" | "Reset your FlowForge password" with a one-time link (valid 1 h) | The form gives the same answer for unknown emails. A reset signs out other devices. |
+| Email change requested (Account settings → Email) | "Confirm your new email for FlowForge" to the **new** address, with a one-time link (valid 24 h) | The email changes only when it is clicked. At most one per minute per account |
+| Email changed | "Your FlowForge email was changed" to the **old** address | Security notice |
+| Password changed (Account settings) or reset | "Your FlowForge password was changed" | Security notice with a pointer to "Forgot password" in case it was not them |
 | An owner shares a sheet | "Ada shared "Plan" with you" with a link to the sheet | Sent to new members only |
 | "Resend confirmation email" (banner / account menu) | The confirmation email again | At most one per minute per account |
 
@@ -154,7 +157,8 @@ Behaviour without the secret:
 
 - If `MAIL_SENDERS` is missing or invalid JSON, sign-in still works, but no emails are sent:
   - New accounts count as confirmed right away.
-  - "Forgot password" says email is not set up.
+  - "Forgot password" tells people to ask the administrator for a reset link. Make one with `pnpm admin reset-link someone@example.com --d1 --url https://flowforge.sonupatel.dev`: it prints a `wrangler d1 execute` command to run, then the link to give to that person privately (valid 24 h, works once). The person chooses the new password themselves.
+  - Changing the account email is not available (it needs the confirmation email).
   - The Worker log (**flowforge → Logs**) explains why.
 
 ### Step 4 — `GOOGLE_CLIENT_ID` (Sign in with Google)
@@ -212,6 +216,10 @@ Nothing is needed for the Durable Object (`BoardRoom`, which handles live update
 - Until a new email/password account confirms its address, a **yellow banner** offers to resend the confirmation email. A shared link opened before confirming shows the same button.
 - **Owners can transfer a sheet** with the crown button next to a member who has an account. The old owner stays on as an editor.
 - **Activity:** the Share dialog's *Activity* section shows who created, renamed, edited (counted per person per 10 minutes), shared or transferred the sheet. The last 500 entries are kept per sheet.
+- **Account menu → Profile** edits the display name, job title and organization, and shows the email, whether it is confirmed, the sign-in methods and when the account was created.
+- **Account menu → Change email** asks for the new address (and the password, for accounts that have one) and mails a confirmation link to it. The account moves only when that link is clicked: sign-in then uses the new address, sheets shared with the old address move with it, and the old address gets a notice.
+- **Show password:** every password field has an eye button to show or hide what was typed.
+- **Account menu → Change password** asks for the current password and signs out every other device. Google-only accounts see **Add a password**, which emails a set-password link (the same one-time link as "Forgot password").
 - **Account menu → Signed-in devices** lists every browser where the account is signed in. You can sign out one of them, or use **Sign out everywhere else**.
 - **Account menu → Delete account** asks for the password (Google-only accounts type their email instead). It then deletes the account, every sheet it owns, and its access to other people's sheets.
 - **Saving:** each autosave is one request, however many items changed. If two people edit different parts of the same text field at the same time, both edits are kept. If they change the same words, the later save wins.

@@ -9,7 +9,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LAST_SEEN_REFRESH_MS = 60 * 60 * 1000;
 const MAX_USER_AGENT_LENGTH = 300;
 
-export type AuthTokenPurpose = 'reset' | 'verify';
+export type AuthTokenPurpose = 'reset' | 'verify' | 'email-change';
 
 interface UserRow {
   id: string;
@@ -18,6 +18,8 @@ interface UserRow {
   password_hash: string | null;
   google_sub: string | null;
   email_verified: number;
+  job_title: string;
+  organization: string;
   created_at: string;
   updated_at: string;
 }
@@ -27,12 +29,22 @@ export interface StoredUser extends AuthUser {
   googleSub: string | null;
 }
 
+/** Editable profile fields; undefined leaves a field unchanged. */
+export interface ProfileChanges {
+  name?: string;
+  jobTitle?: string;
+  organization?: string;
+}
+
 function toUser(row: UserRow): StoredUser {
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     emailVerified: row.email_verified === 1,
+    jobTitle: row.job_title,
+    organization: row.organization,
+    createdAt: row.created_at,
     passwordHash: row.password_hash,
     googleSub: row.google_sub,
   };
@@ -75,6 +87,10 @@ export function publicUser(user: StoredUser): AuthUser {
     name: user.name,
     emailVerified: user.emailVerified,
     hasPassword: user.passwordHash !== null,
+    hasGoogle: user.googleSub !== null,
+    jobTitle: user.jobTitle ?? '',
+    organization: user.organization ?? '',
+    createdAt: user.createdAt,
   };
 }
 
@@ -155,11 +171,39 @@ export class AuthRepository {
     ]);
   }
 
-  async setName(userId: string, name: string): Promise<void> {
-    await this.db.run('UPDATE users SET name = ?, updated_at = ? WHERE id = ?', [
-      name,
+  async updateProfile(userId: string, changes: ProfileChanges): Promise<void> {
+    // Column names are fixed here; only the values come from the request.
+    const fields: Array<[column: string, value: string | undefined]> = [
+      ['name', changes.name],
+      ['job_title', changes.jobTitle],
+      ['organization', changes.organization],
+    ];
+    const changed = fields.filter(([, value]) => value !== undefined);
+    if (changed.length === 0) {
+      return;
+    }
+    const assignments = changed.map(([column]) => `${column} = ?`).join(', ');
+    await this.db.run(`UPDATE users SET ${assignments}, updated_at = ? WHERE id = ?`, [
+      ...changed.map(([, value]) => value as string),
       nowIso(),
       userId,
+    ]);
+  }
+
+  /**
+   * Moves the account to a confirmed new address. Sheets shared with the old address follow the
+   * person (an invite already waiting for the new address keeps its role), and links mailed to the
+   * old address stop working.
+   */
+  async changeEmail(userId: string, oldEmail: string, newEmail: string): Promise<void> {
+    await this.db.batch([
+      {
+        sql: 'UPDATE users SET email = ?, email_verified = 1, updated_at = ? WHERE id = ?',
+        params: [newEmail, nowIso(), userId],
+      },
+      { sql: 'UPDATE OR IGNORE board_members SET email = ? WHERE email = ?', params: [newEmail, oldEmail] },
+      { sql: 'DELETE FROM board_members WHERE email = ?', params: [oldEmail] },
+      { sql: 'DELETE FROM auth_tokens WHERE user_id = ?', params: [userId] },
     ]);
   }
 
@@ -263,25 +307,29 @@ export class AuthRepository {
     ]);
   }
 
-  /* ---------- Emailed one-time tokens (password reset, email verification) ---------- */
+  /* ---------- Emailed one-time tokens (password reset, email verification, email change) ---------- */
 
+  /** `newEmail` is only set for 'email-change' tokens. */
   async createAuthToken(
     userId: string,
     purpose: AuthTokenPurpose,
     validForMs: number,
+    newEmail: string | null = null,
   ): Promise<string> {
     const token = randomToken();
     await this.db.batch([
       // One live link per purpose: a new email invalidates the previous one.
       { sql: 'DELETE FROM auth_tokens WHERE user_id = ? AND purpose = ?', params: [userId, purpose] },
       {
-        sql: 'INSERT INTO auth_tokens (id, user_id, purpose, created_at, expires_at) VALUES (?, ?, ?, ?, ?)',
+        sql: `INSERT INTO auth_tokens (id, user_id, purpose, created_at, expires_at, new_email)
+              VALUES (?, ?, ?, ?, ?, ?)`,
         params: [
           await sha256Hex(token),
           userId,
           purpose,
           nowIso(),
           new Date(Date.now() + validForMs).toISOString(),
+          newEmail,
         ],
       },
     ]);
@@ -299,9 +347,22 @@ export class AuthRepository {
 
   /** Uses up a token: returns its user id once, or null when unknown, used or expired. */
   async consumeAuthToken(token: string, purpose: AuthTokenPurpose): Promise<string | null> {
+    return (await this.takeAuthToken(token, purpose))?.user_id ?? null;
+  }
+
+  /** Uses up an email-change token: the account and the address it asked to move to. */
+  async consumeEmailChangeToken(token: string): Promise<{ userId: string; newEmail: string } | null> {
+    const row = await this.takeAuthToken(token, 'email-change');
+    return row?.new_email ? { userId: row.user_id, newEmail: row.new_email } : null;
+  }
+
+  private async takeAuthToken(
+    token: string,
+    purpose: AuthTokenPurpose,
+  ): Promise<{ user_id: string; new_email: string | null } | null> {
     const id = await sha256Hex(token);
-    const row = await this.db.first<{ user_id: string; expires_at: string }>(
-      'SELECT user_id, expires_at FROM auth_tokens WHERE id = ? AND purpose = ?',
+    const row = await this.db.first<{ user_id: string; expires_at: string; new_email: string | null }>(
+      'SELECT user_id, expires_at, new_email FROM auth_tokens WHERE id = ? AND purpose = ?',
       [id, purpose],
     );
     if (!row) {
@@ -311,7 +372,7 @@ export class AuthRepository {
     if (changes === 0 || Date.parse(row.expires_at) <= Date.now()) {
       return null;
     }
-    return row.user_id;
+    return row;
   }
 
   /* ---------- Sheet members ---------- */

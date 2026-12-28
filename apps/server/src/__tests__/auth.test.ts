@@ -223,11 +223,156 @@ describe('password reset', () => {
 
     await request(app).post('/api/auth/signin').send({ email: 'ada@example.com', password: 'old password 123' }).expect(401);
     await request(app).post('/api/auth/signin').send({ email: 'ada@example.com', password: 'new password 456' }).expect(200);
+
+    // The account is told its password changed.
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[2]).toMatchObject({ to: 'ada@example.com', subject: 'Your FlowForge password was changed' });
   });
 
   it('says so when emails are not set up', async () => {
     const { app } = await createApp();
     await request(app).post('/api/auth/forgot').send({ email: 'ada@example.com' }).expect(503);
+  });
+});
+
+describe('profile details', () => {
+  it('returns and updates name, job title and organization', async () => {
+    const { app } = await createApp();
+    const ada = await signUp(app, 'ada@example.com');
+    const before = ((await ada.get('/api/auth/session').expect(200)).body as AuthSession).user;
+    expect(before).toMatchObject({
+      name: 'ada',
+      jobTitle: '',
+      organization: '',
+      hasPassword: true,
+      hasGoogle: false,
+    });
+    expect(Date.parse(before?.createdAt ?? '')).not.toBeNaN();
+
+    const saved = await ada
+      .patch('/api/auth/profile')
+      .send({ name: ' Ada L ', jobTitle: 'Architect', organization: 'Analytical Engines' })
+      .expect(200);
+    expect((saved.body as AuthSession).user).toMatchObject({
+      name: 'Ada L',
+      jobTitle: 'Architect',
+      organization: 'Analytical Engines',
+    });
+
+    // Only the fields sent change (older clients send just the name).
+    await ada.patch('/api/auth/profile').send({ name: 'Ada' }).expect(200);
+    const after = ((await ada.get('/api/auth/session').expect(200)).body as AuthSession).user;
+    expect(after).toMatchObject({ name: 'Ada', jobTitle: 'Architect', organization: 'Analytical Engines' });
+
+    await ada.patch('/api/auth/profile').send({ name: '   ' }).expect(400);
+    await ada.patch('/api/auth/profile').send({ organization: 'x'.repeat(121) }).expect(400);
+    await request(app).patch('/api/auth/profile').send({ name: 'Eve' }).expect(401);
+  });
+});
+
+describe('change password', () => {
+  it('needs the current password, signs out other devices and sends a notice', async () => {
+    const { app, sent } = await createApp({ withMail: true });
+    const ada = await signUp(app, 'ada@example.com', 'old password 123');
+    await vi.waitFor(() => expect(sent).toHaveLength(1));
+    const otherDevice = request.agent(app);
+    await otherDevice
+      .post('/api/auth/signin')
+      .send({ email: 'ada@example.com', password: 'old password 123' })
+      .expect(200);
+
+    await ada
+      .post('/api/auth/password')
+      .send({ currentPassword: 'wrong password', newPassword: 'new password 456' })
+      .expect(403);
+    await ada
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old password 123', newPassword: 'short' })
+      .expect(400);
+    await ada
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old password 123', newPassword: 'old password 123' })
+      .expect(400);
+
+    const changed = await ada
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old password 123', newPassword: 'new password 456' })
+      .expect(200);
+    expect(changed.body).toEqual({ signedOut: 1 });
+
+    // This device stays signed in; the other one is signed out.
+    expect(((await ada.get('/api/auth/session')).body as AuthSession).user?.email).toBe('ada@example.com');
+    expect(((await otherDevice.get('/api/auth/session')).body as AuthSession).user).toBeNull();
+
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ to: 'ada@example.com', subject: 'Your FlowForge password was changed' });
+
+    await request(app).post('/api/auth/signin').send({ email: 'ada@example.com', password: 'old password 123' }).expect(401);
+    await request(app).post('/api/auth/signin').send({ email: 'ada@example.com', password: 'new password 456' }).expect(200);
+  });
+
+  it('requires sign-in', async () => {
+    const { app } = await createApp();
+    await request(app)
+      .post('/api/auth/password')
+      .send({ currentPassword: 'old password 123', newPassword: 'new password 456' })
+      .expect(401);
+  });
+});
+
+describe('change email', () => {
+  it('changes only after the link sent to the new address is clicked, and keeps shared sheets', async () => {
+    const { app, sent } = await createApp({ withMail: true });
+    const ada = await signUp(app, 'ada@example.com');
+    const bob = await signUp(app, 'bob@example.com', 'bob password 1');
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    const board = (await ada.post('/api/boards').send({ name: 'Shared' }).expect(201)).body as Board;
+    await ada.post(`/api/boards/${board.id}/members`).send({ email: 'bob@example.com', role: 'view' }).expect(201);
+    await vi.waitFor(() => expect(sent).toHaveLength(3));
+
+    const ask = (body: Record<string, string>) => bob.post('/api/auth/email').send(body);
+    await ask({ newEmail: 'bob@new.example.com', password: 'wrong password' }).expect(403);
+    await ask({ newEmail: 'ada@example.com', password: 'bob password 1' }).expect(409);
+    await ask({ newEmail: 'Bob@Example.com', password: 'bob password 1' }).expect(400);
+    await ask({ newEmail: 'bob@new.example.com', password: 'bob password 1' }).expect(204);
+    await vi.waitFor(() => expect(sent).toHaveLength(4));
+    expect(sent[3]).toMatchObject({ to: 'bob@new.example.com', subject: 'Confirm your new email for FlowForge' });
+
+    // Nothing changes until the link is clicked, and asking again right away is throttled.
+    expect(((await bob.get('/api/auth/session')).body as AuthSession).user?.email).toBe('bob@example.com');
+    await ask({ newEmail: 'bob@other.example.com', password: 'bob password 1' }).expect(429);
+
+    const confirmUrl = new URL(linkFrom(sent[3]));
+    expect(confirmUrl.origin).toBe('https://flowforge.example.com');
+    const landed = await request(app).get(`${confirmUrl.pathname}${confirmUrl.search}`).expect(302);
+    expect(landed.headers.location).toBe('/?email-changed=1');
+
+    const me = ((await bob.get('/api/auth/session')).body as AuthSession).user;
+    expect(me).toMatchObject({ email: 'bob@new.example.com', emailVerified: true });
+    // The old address is told.
+    await vi.waitFor(() => expect(sent).toHaveLength(5));
+    expect(sent[4]).toMatchObject({ to: 'bob@example.com', subject: 'Your FlowForge email was changed' });
+
+    // The share moved with the account.
+    await bob.get(`/api/boards/${board.id}`).expect(200);
+    const access = (await ada.get(`/api/boards/${board.id}/members`).expect(200)).body as BoardAccessInfo;
+    expect(access.members.map((member) => member.email)).toEqual(['bob@new.example.com']);
+
+    await request(app).post('/api/auth/signin').send({ email: 'bob@example.com', password: 'bob password 1' }).expect(401);
+    await request(app).post('/api/auth/signin').send({ email: 'bob@new.example.com', password: 'bob password 1' }).expect(200);
+    // Links work once.
+    const again = await request(app).get(`${confirmUrl.pathname}${confirmUrl.search}`).expect(302);
+    expect(again.headers.location).toBe('/?email-changed=0');
+  });
+
+  it('needs sign-in and email to be set up', async () => {
+    const { app } = await createApp();
+    await request(app).post('/api/auth/email').send({ newEmail: 'x@example.com' }).expect(401);
+    const ada = await signUp(app, 'ada@example.com');
+    await ada
+      .post('/api/auth/email')
+      .send({ newEmail: 'ada@new.example.com', password: 'correct horse battery' })
+      .expect(503);
   });
 });
 
@@ -288,8 +433,20 @@ describe('Google sign-in', () => {
     });
     expect(((await request(app).get('/api/auth/session')).body as AuthSession).googleClientId).toBe(CLIENT_ID);
 
-    const first = await request(app).post('/api/auth/google').send({ credential: await credential({}) }).expect(200);
-    expect((first.body as AuthSession).user).toMatchObject({ email: 'ada@gmail.com', name: 'Ada G', emailVerified: true });
+    const google = request.agent(app);
+    const first = await google.post('/api/auth/google').send({ credential: await credential({}) }).expect(200);
+    expect((first.body as AuthSession).user).toMatchObject({
+      email: 'ada@gmail.com',
+      name: 'Ada G',
+      emailVerified: true,
+      hasPassword: false,
+      hasGoogle: true,
+    });
+    // Google-only accounts have no current password to check; they add one via "Forgot password".
+    await google
+      .post('/api/auth/password')
+      .send({ currentPassword: 'anything', newPassword: 'new password 456' })
+      .expect(400);
 
     await signUp(app, 'bob@example.com');
     const linked = await request(app)

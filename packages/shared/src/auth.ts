@@ -31,7 +31,29 @@ export const ResetPasswordInputSchema = z.object({
 /** The ID token (JWT) returned by Google Identity Services' sign-in button. */
 export const GoogleSignInInputSchema = z.object({ credential: z.string().min(20).max(8000) });
 
-export const UpdateProfileInputSchema = z.object({ name: z.string().trim().min(1).max(80) });
+export const PROFILE_LIMITS = { name: 80, jobTitle: 80, organization: 120 } as const;
+
+/** PATCH /api/auth/profile: only the fields sent are changed; an empty string clears an optional one. */
+export const UpdateProfileInputSchema = z.object({
+  name: z.string().trim().min(1, 'Enter a display name').max(PROFILE_LIMITS.name).optional(),
+  jobTitle: z.string().trim().max(PROFILE_LIMITS.jobTitle).optional(),
+  organization: z.string().trim().max(PROFILE_LIMITS.organization).optional(),
+});
+
+/** POST /api/auth/password: change the password while signed in (accounts that have one). */
+export const ChangePasswordInputSchema = z.object({
+  currentPassword: z.string().min(1, 'Enter your current password').max(200),
+  newPassword: PasswordSchema,
+});
+
+/**
+ * POST /api/auth/email: ask to move the account to another address. Accounts with a password
+ * confirm with it; the change happens once the link mailed to the new address is clicked.
+ */
+export const ChangeEmailInputSchema = z.object({
+  newEmail: EmailSchema,
+  password: z.string().max(200).optional(),
+});
 
 export interface AuthUser {
   id: string;
@@ -40,6 +62,12 @@ export interface AuthUser {
   emailVerified: boolean;
   /** False for accounts that only sign in with Google (they confirm deletion by typing their email). */
   hasPassword?: boolean;
+  /** True when "Continue with Google" is linked to the account. */
+  hasGoogle?: boolean;
+  jobTitle?: string;
+  organization?: string;
+  /** When the account was created (ISO time). */
+  createdAt?: string;
 }
 
 /** GET /api/auth/session: what this server offers, and who is signed in. */
@@ -89,6 +117,9 @@ export type SignInInput = z.infer<typeof SignInInputSchema>;
 export type ForgotPasswordInput = z.infer<typeof ForgotPasswordInputSchema>;
 export type ResetPasswordInput = z.infer<typeof ResetPasswordInputSchema>;
 export type GoogleSignInInput = z.infer<typeof GoogleSignInInputSchema>;
+export type UpdateProfileInput = z.infer<typeof UpdateProfileInputSchema>;
+export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
+export type ChangeEmailInput = z.infer<typeof ChangeEmailInputSchema>;
 export type AddMemberInput = z.infer<typeof AddMemberInputSchema>;
 export type UpdateMemberInput = z.infer<typeof UpdateMemberInputSchema>;
 
