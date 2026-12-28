@@ -1,5 +1,7 @@
 import {
   type AuthSession,
+  ChangeEmailInputSchema,
+  ChangePasswordInputSchema,
   DeleteAccountInputSchema,
   ForgotPasswordInputSchema,
   GoogleSignInInputSchema,
@@ -14,6 +16,7 @@ import { createMiddleware } from 'hono/factory';
 
 import {
   AuthRepository,
+  type AuthTokenPurpose,
   publicUser,
   SESSION_DAYS,
   type StoredUser,
@@ -21,7 +24,13 @@ import {
 import { hashPassword, verifyPassword } from '../auth/crypto.js';
 import { verifyGoogleIdToken } from '../auth/google.js';
 import { HttpError } from '../errors.js';
-import { passwordResetEmail, verifyEmailMessage } from '../mail/mailer.js';
+import {
+  confirmEmailChangeMessage,
+  emailChangedNotice,
+  passwordChangedEmail,
+  passwordResetEmail,
+  verifyEmailMessage,
+} from '../mail/mailer.js';
 import {
   type AppContext,
   type AppEnv,
@@ -34,6 +43,7 @@ import { readJson } from './readJson.js';
 export const SESSION_COOKIE = 'ff_session';
 const RESET_VALID_MS = 60 * 60 * 1000;
 const VERIFY_VALID_MS = 24 * 60 * 60 * 1000;
+const EMAIL_CHANGE_VALID_MS = 24 * 60 * 60 * 1000;
 /** Minimum gap between two reset / verification emails to the same account. */
 const EMAIL_THROTTLE_MS = 60 * 1000;
 
@@ -102,7 +112,13 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     await mailer.send(verifyEmailMessage(user.email, url));
   }
 
-  async function throttled(userId: string, purpose: 'reset' | 'verify'): Promise<boolean> {
+  function notifyPasswordChanged(c: AppContext, email: string): void {
+    if (mailer) {
+      runInBackground(c, mailer.send(passwordChangedEmail(email, `${appOrigin(c, config)}/`)));
+    }
+  }
+
+  async function throttled(userId: string, purpose: AuthTokenPurpose): Promise<boolean> {
     const last = await auth.lastAuthTokenAt(userId, purpose);
     return last !== null && Date.now() - last.getTime() < EMAIL_THROTTLE_MS;
   }
@@ -193,9 +209,9 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     if (!user) {
       throw new HttpError(401, 'Sign in first.');
     }
-    const { name } = UpdateProfileInputSchema.parse(await readJson(c));
-    await auth.setName(user.id, name);
-    return c.json(session({ ...user, name }));
+    const changes = UpdateProfileInputSchema.parse(await readJson(c));
+    await auth.updateProfile(user.id, changes);
+    return c.json(session(await auth.findUserById(user.id)));
   });
 
   /** Always answers 204 so the form does not reveal which emails have accounts. */
@@ -224,6 +240,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     // The reset email proved the inbox belongs to them.
     await auth.markEmailVerified(user.id);
     await auth.deleteUserSessions(user.id);
+    notifyPasswordChanged(c, user.email);
     return signIn(c, { ...user, emailVerified: true });
   });
 
@@ -270,6 +287,82 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
     }
     return c.body(null, 204);
+  });
+
+  /* ---------- Change password ---------- */
+
+  /**
+   * Needs the current password. Google-only accounts have none: they add one through
+   * "Forgot password", which proves they own the inbox.
+   */
+  router.post('/password', async (c) => {
+    const user = requireUser(c);
+    const input = ChangePasswordInputSchema.parse(await readJson(c));
+    if (!user.passwordHash) {
+      throw new HttpError(
+        400,
+        'This account signs in with Google and has no password yet. Use “Forgot password” to add one.',
+      );
+    }
+    if (!(await verifyPassword(input.currentPassword, user.passwordHash))) {
+      throw new HttpError(403, 'Your current password is not correct.');
+    }
+    if (input.newPassword === input.currentPassword) {
+      throw new HttpError(400, 'Choose a password different from your current one.');
+    }
+    await auth.setPassword(user.id, await hashPassword(input.newPassword, config.passwordHashIterations));
+    // Anyone holding the old password or another session is locked out; this device stays signed in.
+    const signedOut = await auth.deleteUserSessions(user.id, c.get('sessionId'));
+    notifyPasswordChanged(c, user.email);
+    return c.json({ signedOut });
+  });
+
+  /* ---------- Change email ---------- */
+
+  /** Mails a confirmation link to the new address; nothing changes until it is clicked. */
+  router.post('/email', async (c) => {
+    const user = requireUser(c);
+    const input = ChangeEmailInputSchema.parse(await readJson(c));
+    if (!mailer) {
+      throw new HttpError(503, 'Changing your email needs emails, which are not set up on this server yet.');
+    }
+    if (user.passwordHash) {
+      const valid = input.password ? await verifyPassword(input.password, user.passwordHash) : false;
+      if (!valid) {
+        throw new HttpError(403, 'Your current password is not correct.');
+      }
+    }
+    if (input.newEmail === user.email) {
+      throw new HttpError(400, 'That is already your email address.');
+    }
+    // Sign-up already tells whether an address has an account, so saying so here reveals nothing new.
+    if (await auth.findUserByEmail(input.newEmail)) {
+      throw new HttpError(409, 'Another account already uses that email address.');
+    }
+    if (await throttled(user.id, 'email-change')) {
+      throw new HttpError(429, 'A confirmation email was just sent. Wait a minute before asking again.');
+    }
+    const token = await auth.createAuthToken(user.id, 'email-change', EMAIL_CHANGE_VALID_MS, input.newEmail);
+    const url = `${appOrigin(c, config)}/api/auth/email/confirm?token=${encodeURIComponent(token)}`;
+    runInBackground(c, mailer.send(confirmEmailChangeMessage(input.newEmail, url)));
+    return c.body(null, 204);
+  });
+
+  /** Link from the email-change message; lands back in the app with ?email-changed=1 or 0. */
+  router.get('/email/confirm', async (c) => {
+    const token = c.req.query('token') ?? '';
+    const change = token ? await auth.consumeEmailChangeToken(token) : null;
+    const user = change ? await auth.findUserById(change.userId) : null;
+    // The address may have been taken by a new sign-up since the link was sent.
+    if (!change || !user || (await auth.findUserByEmail(change.newEmail))) {
+      return c.redirect('/?email-changed=0', 302);
+    }
+    await auth.changeEmail(user.id, user.email, change.newEmail);
+    if (mailer) {
+      const notice = emailChangedNotice(user.email, change.newEmail, `${appOrigin(c, config)}/`);
+      runInBackground(c, mailer.send(notice));
+    }
+    return c.redirect('/?email-changed=1', 302);
   });
 
   /* ---------- Delete account ---------- */

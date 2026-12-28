@@ -1,19 +1,24 @@
 import {
   CloudUpload,
+  KeyRound,
   LogIn,
   LogOut,
+  Mail,
   MailWarning,
   MonitorSmartphone,
-  Pencil,
   Trash2,
   UserRound,
 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { DeleteAccountDialog, DevicesDialog } from '@/components/dialogs/AccountDialogs';
+import {
+  AccountSettingsDialog,
+  type AccountSettingsTab,
+  DeleteAccountDialog,
+  DevicesDialog,
+} from '@/components/dialogs/AccountDialogs';
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
-import { TextPromptDialog } from '@/components/dialogs/TextPromptDialog';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -38,7 +43,7 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
   const user = useSessionStore((state) => state.user);
   const userName = useUiStore((state) => state.userName);
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
-  const [renaming, setRenaming] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<AccountSettingsTab | null>(null);
   const [uploading, setUploading] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -111,8 +116,14 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setRenaming(true)}>
-              <Pencil /> Change display name…
+            <DropdownMenuItem onSelect={() => setSettingsTab('profile')}>
+              <UserRound /> Profile…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSettingsTab('email')}>
+              <Mail /> Change email…
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setSettingsTab('password')}>
+              <KeyRound /> {user.hasPassword === false ? 'Add a password…' : 'Change password…'}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={uploading} onSelect={() => void uploadBrowserSheets()}>
               <CloudUpload /> Copy sheets from this browser to my account
@@ -138,19 +149,12 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
           hasPassword={user.hasPassword !== false}
           onOpenChange={setDeleteOpen}
         />
-        <TextPromptDialog
-          open={renaming}
-          title="Change display name"
-          description="Shown to collaborators and recorded as the author of what you add."
-          label="Display name"
-          initialValue={user.name}
-          confirmLabel="Save"
-          onConfirm={(name) => {
-            authApi.updateName(name).catch((error: unknown) =>
-              toast.error('Could not change the name', { description: errorText(error) }),
-            );
+        <AccountSettingsDialog
+          open={settingsTab !== null}
+          initialTab={settingsTab ?? 'profile'}
+          onOpenChange={(open) => {
+            if (!open) setSettingsTab(null);
           }}
-          onOpenChange={setRenaming}
         />
       </>
     );

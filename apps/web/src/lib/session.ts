@@ -4,6 +4,7 @@ import type {
   BoardAccessRole,
   DeleteAccountInput,
   SessionInfo,
+  UpdateProfileInput,
 } from '@flowforge/shared';
 import { create } from 'zustand';
 
@@ -218,14 +219,23 @@ export const authApi = {
   resendVerification: async (): Promise<void> => {
     await authRequest('POST', '/verify/resend');
   },
-  updateName: async (name: string): Promise<void> => {
-    const session = await authRequest('PATCH', '/profile', { name });
+  /** Saves display name, job title and organization (only the fields given change). */
+  updateProfile: async (changes: UpdateProfileInput): Promise<void> => {
+    const session = await authRequest('PATCH', '/profile', changes);
     if (session?.user) {
       writeCachedUser(session.user);
       useSessionStore.getState().setUser(session.user);
       useUiStore.getState().setUserName(session.user.name);
     }
   },
+  /** Mails a confirmation link to the new address; the email changes once it is clicked. */
+  requestEmailChange: async (newEmail: string, password?: string): Promise<void> => {
+    await authRequest('POST', '/email', { newEmail, password });
+  },
+  /** Changes the password; returns how many other devices were signed out. */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<number> =>
+    (await authRequest<{ signedOut: number }>('POST', '/password', { currentPassword, newPassword }))
+      ?.signedOut ?? 0,
   signOut: async (): Promise<void> => {
     try {
       await authRequest('POST', '/signout');

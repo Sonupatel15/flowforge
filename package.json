@@ -15,6 +15,7 @@
     "build:web": "pnpm --filter @flowforge/web build",
     "start": "pnpm --filter @flowforge/server start",
     "seed": "pnpm --filter @flowforge/server seed",
+    "admin": "pnpm --filter @flowforge/server admin",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
