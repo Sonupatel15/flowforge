@@ -25,12 +25,15 @@ function useLintMarkers(enabled: boolean): LintMarkers | null {
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
   const healthRules = useGraphStore((state) => state.healthRules);
+  const detectCycles = useViewAidsStore((state) => state.detectCycles);
   return useMemo(() => {
     if (!enabled) {
       return null;
     }
-    return buildLintMarkers(analyzeArchitecture(nodes, edges, healthRules).findings);
-  }, [enabled, nodes, edges, healthRules]);
+    return buildLintMarkers(
+      analyzeArchitecture(nodes, edges, healthRules, { detectCycles }).findings,
+    );
+  }, [enabled, nodes, edges, healthRules, detectCycles]);
 }
 
 function openLintFor(itemId: string): void {

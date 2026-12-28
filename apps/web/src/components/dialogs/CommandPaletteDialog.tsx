@@ -27,6 +27,7 @@ import {
   Square as SquareIcon,
 } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
 import {
@@ -371,6 +372,22 @@ function CommandPaletteBody({
         run: () => {
           const aids = useViewAidsStore.getState();
           aids.setShowLintBadges(!aids.showLintBadges);
+        },
+      },
+      {
+        id: 'act-detect-cycles',
+        label: 'Turn circular-dependency check on / off (system design)',
+        hint: 'Cycles',
+        group: 'Action',
+        icon: <ShieldAlert className="size-4" />,
+        run: () => {
+          const aids = useViewAidsStore.getState();
+          aids.setDetectCycles(!aids.detectCycles);
+          toast.info(
+            aids.detectCycles
+              ? 'Circular-dependency check is off'
+              : 'Circular-dependency check is on for system-design components',
+          );
         },
       },
       {

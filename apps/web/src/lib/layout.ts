@@ -204,6 +204,7 @@ export function computePackedPositions(
   origin: Position,
   sizes: Map<string, NodeSize> = new Map(),
   gap = PACK_GAP,
+  rowGap = gap,
 ): Record<string, Position> {
   if (nodes.length === 0) {
     return {};
@@ -224,7 +225,7 @@ export function computePackedPositions(
       rowHeights[row] = Math.max(rowHeights[row], box.height);
     });
     const width = colWidths.reduce((sum, w) => sum + w, 0) + gap * (columns - 1);
-    const height = rowHeights.reduce((sum, h) => sum + h, 0) + gap * (rows - 1);
+    const height = rowHeights.reduce((sum, h) => sum + h, 0) + rowGap * (rows - 1);
     const score = Math.abs(Math.log(width / height / target));
     const area = width * height;
     // Prefer the closest shape; among near-equal shapes, the tighter (smaller) grid.
@@ -245,7 +246,7 @@ export function computePackedPositions(
   const rowOffsets: number[] = [];
   grid.rowHeights.reduce((y, h, index) => {
     rowOffsets[index] = y;
-    return y + h + gap;
+    return y + h + rowGap;
   }, origin.y);
 
   const positions: Record<string, Position> = {};
@@ -268,13 +269,37 @@ export function boundingOrigin(nodes: RoleNode[]): Position {
   };
 }
 
-/** Returns new top-left positions for every node using dagre's layered layout. */
+/**
+ * Length of line (with its arrowhead) that stays visible on each side of a connection label, so
+ * the direction of every arrow can still be read once the label sits on it.
+ */
+export const LABEL_LINE_CLEARANCE = 36;
+
+/** Gaps for packing that leave room for the widest / tallest connection label plus clearance. */
+export function packGapsForLabels(
+  baseGap: number,
+  labelSizes: NodeSize[],
+): { columnGap: number; rowGap: number } {
+  const widest = Math.max(0, ...labelSizes.map((size) => size.width));
+  const tallest = Math.max(0, ...labelSizes.map((size) => size.height));
+  return {
+    columnGap: widest > 0 ? Math.max(baseGap, widest + 2 * LABEL_LINE_CLEARANCE) : baseGap,
+    rowGap: tallest > 0 ? Math.max(baseGap, tallest + 2 * LABEL_LINE_CLEARANCE) : baseGap,
+  };
+}
+
+/**
+ * Returns new top-left positions for every node using dagre's layered layout. With
+ * `edgeLabelSize`, dagre reserves room for each connection's label between the ranks, so labels
+ * never cover the whole line between two cards.
+ */
 export function computeAutoLayout(
   nodes: RoleNode[],
   edges: ConnectionEdge[],
   direction: LayoutDirection,
   sizes: Map<string, NodeSize> = new Map(),
   spacing = 1,
+  edgeLabelSize?: (edge: ConnectionEdge) => NodeSize | null,
 ): Record<string, Position> {
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
@@ -292,7 +317,19 @@ export function computeAutoLayout(
   }
   for (const edge of edges) {
     if (graph.hasNode(edge.source) && graph.hasNode(edge.target)) {
-      graph.setEdge(edge.source, edge.target);
+      const label = edgeLabelSize?.(edge);
+      // dagre splits ranksep around a label, keeping half of it as visible line on each side.
+      graph.setEdge(
+        edge.source,
+        edge.target,
+        label
+          ? {
+              width: label.width + (direction === 'LR' ? LABEL_LINE_CLEARANCE : 0),
+              height: label.height + (direction === 'TB' ? LABEL_LINE_CLEARANCE : 0),
+              labelpos: 'c',
+            }
+          : {},
+      );
     }
   }
 

@@ -10,6 +10,7 @@ import { displayEdgeColor } from '@/lib/edgePalette';
  */
 
 const LINT_BADGES_KEY = 'flowforge:showLintBadges';
+const DETECT_CYCLES_KEY = 'flowforge:detectCycles';
 const HIGH_CONTRAST_KEY = 'flowforge:highContrast';
 const COLOR_BLIND_KEY = 'flowforge:colorBlindSafe';
 const HIGH_CONTRAST_CLASS = 'high-contrast';
@@ -57,6 +58,8 @@ interface ViewAidsState {
   /** Card or connection the lint dialog should focus on when it opens. */
   lintFocusId: string | null;
   showLintBadges: boolean;
+  /** Circular-dependency check for system-design sheets (off by default). */
+  detectCycles: boolean;
   highContrast: boolean;
   colorBlindSafe: boolean;
 
@@ -64,6 +67,7 @@ interface ViewAidsState {
   stopCompare: () => void;
   setLintFocusId: (id: string | null) => void;
   setShowLintBadges: (show: boolean) => void;
+  setDetectCycles: (enabled: boolean) => void;
   setHighContrast: (enabled: boolean) => void;
   setColorBlindSafe: (enabled: boolean) => void;
 }
@@ -75,6 +79,7 @@ export const useViewAidsStore = create<ViewAidsState>()((set) => ({
   compare: null,
   lintFocusId: null,
   showLintBadges: readStoredBool(LINT_BADGES_KEY, true),
+  detectCycles: readStoredBool(DETECT_CYCLES_KEY, false),
   highContrast: initialHighContrast,
   colorBlindSafe: readStoredBool(COLOR_BLIND_KEY, false),
 
@@ -84,6 +89,10 @@ export const useViewAidsStore = create<ViewAidsState>()((set) => ({
   setShowLintBadges: (showLintBadges) => {
     writeStoredBool(LINT_BADGES_KEY, showLintBadges);
     set({ showLintBadges });
+  },
+  setDetectCycles: (detectCycles) => {
+    writeStoredBool(DETECT_CYCLES_KEY, detectCycles);
+    set({ detectCycles });
   },
   setHighContrast: (highContrast) => {
     writeStoredBool(HIGH_CONTRAST_KEY, highContrast);

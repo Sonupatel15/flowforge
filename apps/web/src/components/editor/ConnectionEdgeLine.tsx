@@ -24,7 +24,9 @@ import { useEdgeColorResolver } from '@/store/viewAidsStore';
 
 import {
   type CardBox,
+  edgeLabelLines,
   estimateLabelSize,
+  keepArrowVisibleBesideLabel,
   pickCardAt,
   placeLabelClear,
 } from './edgeGeometry';
@@ -237,11 +239,7 @@ function ConnectionEdgeLineComponent({
   } | null>(null);
 
   const connection = data?.connection;
-  const labelLines = [
-    connection?.label ?? '',
-    showEdgeFlow ? (connection?.whatFlows ?? '') : '',
-    showEdgeFlow ? (connection?.outcome ?? '') : '',
-  ].filter((line) => line.trim().length > 0);
+  const labelLines = connection ? edgeLabelLines(connection, showEdgeFlow) : [];
   const showBadge = labelLines.length > 0;
   const labelObstacles = useLabelObstacles(source, target, showBadge);
 
@@ -331,8 +329,14 @@ function ConnectionEdgeLineComponent({
       polyline: routePoints ?? bridgeLine,
       direction: { x: params.targetX - params.sourceX, y: params.targetY - params.sourceY },
     });
-    labelX = placed.x;
-    labelY = placed.y;
+    const visible = keepArrowVisibleBesideLabel(
+      placed,
+      estimateLabelSize(labelLines),
+      { x: params.sourceX, y: params.sourceY },
+      { x: params.targetX, y: params.targetY },
+    );
+    labelX = visible.x;
+    labelY = visible.y;
   }
   const isAnimated = connection.style === 'animated';
   const strokeWidth = selected ? 3 : 2;

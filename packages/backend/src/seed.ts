@@ -298,6 +298,6 @@ export function buildSeedBoard(): CreateBoardInput {
   };
 }
 
-export function seedDatabase(repo: BoardRepository): Board {
+export function seedDatabase(repo: BoardRepository): Promise<Board> {
   return repo.createBoard(buildSeedBoard(), SEED_ACTOR);
 }

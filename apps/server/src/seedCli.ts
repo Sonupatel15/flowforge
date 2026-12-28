@@ -1,13 +1,15 @@
-import { config } from './config.js';
-import { openDatabase } from './db.js';
-import { BoardRepository } from './repository.js';
-import { seedDatabase } from './seed.js';
+import { BoardRepository, seedDatabase } from '@flowforge/backend';
 
-const db = openDatabase(config.dbPath);
+import { config } from './config.js';
+import { applyMigrations } from './migrations.js';
+import { SqliteDatabase } from './sqliteDatabase.js';
+
+const db = new SqliteDatabase(config.dbPath);
+applyMigrations(db, config.migrationsDir);
 const repo = new BoardRepository(db);
 
-repo.deleteEverything();
-const board = seedDatabase(repo);
+await repo.deleteEverything();
+const board = await seedDatabase(repo);
 db.close();
 
 console.log(`[flowforge] Database reset: ${config.dbPath}`);

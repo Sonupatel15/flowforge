@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, isLocalStorageMode } from '@/lib/api';
 import { navigateHome, navigateToBoard } from '@/lib/router';
+import { rememberSheetForAfterSignIn, useSessionStore } from '@/lib/session';
 import { isGrantExpired, SHARE_PERMISSION_LABELS } from '@/lib/shareAccess';
 import { parseSharedLinkFromHash } from '@/lib/shareUrl';
 import { BoardSyncEngine } from '@/lib/syncEngine';
@@ -15,6 +16,8 @@ export type SessionStatus = 'loading' | 'ready' | 'no-boards' | 'error';
 export interface BoardSession {
   status: SessionStatus;
   errorMessage: string;
+  /** HTTP status of the failed load (403 = no access), or null. */
+  errorStatus: number | null;
   retry: () => void;
 }
 
@@ -24,6 +27,7 @@ const REMOTE_TOAST_THROTTLE_MS = 4000;
 export function useBoardSession(boardId: string | null, readOnly: boolean): BoardSession {
   const [status, setStatus] = useState<SessionStatus>('loading');
   const [errorMessage, setErrorMessage] = useState('');
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
   const engineRef = useRef<BoardSyncEngine | null>(null);
   const lastRemoteToastRef = useRef(0);
@@ -88,6 +92,14 @@ export function useBoardSession(boardId: string | null, readOnly: boolean): Boar
     }
 
     async function openBoard(id: string): Promise<void> {
+      if (!isLocalStorageMode() && !useSessionStore.getState().roles[id]) {
+        // Learn whether this is a sheet shared as view / comment before it opens; the role
+        // makes the canvas read-only (and the server enforces it either way).
+        await api.getBoardAccess(id).catch(() => undefined);
+        if (cancelled) {
+          return;
+        }
+      }
       const board = await api.getBoard(id);
       if (cancelled) {
         return;
@@ -128,12 +140,31 @@ export function useBoardSession(boardId: string | null, readOnly: boolean): Boar
       if (cancelled) {
         return;
       }
+      const auth = useSessionStore.getState().auth;
+      if (
+        error instanceof ApiError &&
+        error.status === 404 &&
+        boardId &&
+        isLocalStorageMode() &&
+        auth?.enabled &&
+        !auth.user
+      ) {
+        // Probably a link to a sheet shared with them: it lives on the server, not in this browser.
+        rememberSheetForAfterSignIn(boardId);
+        toast.info('This sheet is not in this browser', {
+          description: 'If it was shared with you, sign in to open it.',
+        });
+        useSessionStore.getState().openDialog('sign-in');
+        navigateHome();
+        return;
+      }
       if (error instanceof ApiError && error.status === 404) {
         toast.error('That board does not exist any more – opening another one.');
         navigateHome();
         return;
       }
       setErrorMessage(error instanceof Error ? error.message : 'Could not load the board.');
+      setErrorStatus(error instanceof ApiError ? error.status : null);
       setStatus('error');
     });
 
@@ -154,5 +185,5 @@ export function useBoardSession(boardId: string | null, readOnly: boolean): Boar
     return () => window.removeEventListener('beforeunload', warnAboutUnsavedChanges);
   }, []);
 
-  return { status, errorMessage, retry };
+  return { status, errorMessage, errorStatus, retry };
 }

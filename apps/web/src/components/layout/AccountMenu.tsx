@@ -1,0 +1,200 @@
+import {
+  CloudUpload,
+  LogIn,
+  LogOut,
+  MailWarning,
+  MonitorSmartphone,
+  Pencil,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
+
+import { DeleteAccountDialog, DevicesDialog } from '@/components/dialogs/AccountDialogs';
+import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
+import { TextPromptDialog } from '@/components/dialogs/TextPromptDialog';
+import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Tooltip } from '@/components/ui/tooltip';
+import { api } from '@/lib/api';
+import { authApi, useSessionStore } from '@/lib/session';
+import { useUiStore } from '@/store/uiStore';
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.';
+}
+
+/** Account controls: "Sign in" when the server has accounts, else the local display name. */
+export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Element | null {
+  const auth = useSessionStore((state) => state.auth);
+  const user = useSessionStore((state) => state.user);
+  const userName = useUiStore((state) => state.userName);
+  const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [devicesOpen, setDevicesOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  if (user) {
+    const needsConfirmation = !user.emailVerified && Boolean(auth?.mailConfigured);
+    const initial = (user.name || user.email).trim().charAt(0).toUpperCase();
+
+    async function uploadBrowserSheets(): Promise<void> {
+      setUploading(true);
+      try {
+        const count = await api.uploadLocalBoards();
+        if (count === 0) {
+          toast.info('There are no sheets saved in this browser.');
+          return;
+        }
+        toast.success(`Copied ${count} sheet${count === 1 ? '' : 's'} to your account`);
+        window.location.replace('/');
+      } catch (error) {
+        toast.error('Could not copy the sheets', { description: errorText(error) });
+      } finally {
+        setUploading(false);
+      }
+    }
+
+    return (
+      <>
+        <DropdownMenu>
+          <Tooltip content={`Signed in as ${user.name || user.email}`} description={user.email}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="relative size-8 shrink-0 rounded-full"
+                aria-label={`Account: ${user.email}`}
+              >
+                <span className="flex size-7 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                  {initial}
+                </span>
+                {needsConfirmation && (
+                  <span className="absolute right-0 top-0 size-2.5 rounded-full border-2 border-background bg-amber-500" />
+                )}
+              </Button>
+            </DropdownMenuTrigger>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-72">
+            <DropdownMenuLabel className="space-y-0.5">
+              <div className="truncate">{user.name || user.email}</div>
+              <div className="truncate text-xs font-normal text-muted-foreground">{user.email}</div>
+            </DropdownMenuLabel>
+            {needsConfirmation && (
+              <DropdownMenuItem
+                onSelect={() => {
+                  authApi
+                    .resendVerification()
+                    .then(() => toast.success('Confirmation email sent', { description: user.email }))
+                    .catch((error: unknown) =>
+                      toast.error('Could not send the email', { description: errorText(error) }),
+                    );
+                }}
+                className="items-start text-amber-700 dark:text-amber-300"
+              >
+                <MailWarning className="mt-0.5" />
+                <span>
+                  Confirm your email
+                  <span className="block text-[11px] text-muted-foreground">
+                    Needed to open sheets shared with you. Click to resend the link.
+                  </span>
+                </span>
+              </DropdownMenuItem>
+            )}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setRenaming(true)}>
+              <Pencil /> Change display name…
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={uploading} onSelect={() => void uploadBrowserSheets()}>
+              <CloudUpload /> Copy sheets from this browser to my account
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => setDevicesOpen(true)}>
+              <MonitorSmartphone /> Signed-in devices…
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => void authApi.signOut()}>
+              <LogOut /> Sign out
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={() => setDeleteOpen(true)}
+              className="text-destructive focus:text-destructive"
+            >
+              <Trash2 /> Delete account…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <DevicesDialog open={devicesOpen} onOpenChange={setDevicesOpen} />
+        <DeleteAccountDialog
+          open={deleteOpen}
+          hasPassword={user.hasPassword !== false}
+          onOpenChange={setDeleteOpen}
+        />
+        <TextPromptDialog
+          open={renaming}
+          title="Change display name"
+          description="Shown to collaborators and recorded as the author of what you add."
+          label="Display name"
+          initialValue={user.name}
+          confirmLabel="Save"
+          onConfirm={(name) => {
+            authApi.updateName(name).catch((error: unknown) =>
+              toast.error('Could not change the name', { description: errorText(error) }),
+            );
+          }}
+          onOpenChange={setRenaming}
+        />
+      </>
+    );
+  }
+
+  if (auth?.enabled) {
+    return (
+      <Tooltip
+        content="Sign in"
+        description="Save sheets to your account and share them with collaborators."
+      >
+        <Button
+          size="sm"
+          className="h-8 shrink-0 gap-1.5 px-2.5"
+          onClick={() => useSessionStore.getState().openDialog('sign-in')}
+        >
+          <LogIn className="size-4" />
+          <span className="hidden md:inline">Sign in</span>
+        </Button>
+      </Tooltip>
+    );
+  }
+
+  if (readOnly) {
+    return null;
+  }
+  return (
+    <>
+      <Tooltip
+        content={userName ? `Signed in as ${userName}` : 'Set your display name'}
+        description="Your name is recorded as the author on nodes and comments you create."
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-8 max-w-[130px] shrink-0 gap-1.5 px-2"
+          onClick={() => setNameDialogOpen(true)}
+          aria-label="Change your name"
+        >
+          <UserRound className="size-4 shrink-0" />
+          <span className="hidden truncate 2xl:inline">{userName || 'Set name'}</span>
+        </Button>
+      </Tooltip>
+      <NamePromptDialog open={nameDialogOpen} onOpenChange={setNameDialogOpen} />
+    </>
+  );
+}

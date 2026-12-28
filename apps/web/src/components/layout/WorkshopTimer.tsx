@@ -87,9 +87,10 @@ export function WorkshopTimer(): React.JSX.Element {
             aria-label="Workshop timer"
           >
             <Timer className="size-3.5" />
-            <span className="hidden md:inline">
-              {running || remaining !== duration ? formatTime(remaining) : 'Timer'}
-            </span>
+            {/* Icon only until the timer is in use, to keep the bar short. */}
+            {(running || remaining !== duration) && (
+              <span className="hidden md:inline">{formatTime(remaining)}</span>
+            )}
           </Button>
         </PopoverTrigger>
       </Tooltip>

@@ -1,0 +1,25 @@
+{
+  "name": "@flowforge/worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker entry: serves the FlowForge API from D1 next to the static web app.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --config ../../wrangler.toml",
+    "db:migrate:prod": "wrangler d1 migrations apply DB --remote --config ../../wrangler.toml",
+    "db:migrate:preview": "wrangler d1 migrations apply DB --remote --config ../../wrangler.preview-migrations.toml",
+    "cf:deploy": "wrangler d1 migrations apply DB --remote --config ../../wrangler.toml && wrangler deploy --config ../../wrangler.toml",
+    "cf:deploy:preview": "wrangler d1 migrations apply DB --remote --config ../../wrangler.preview-migrations.toml && wrangler preview --config ../../wrangler.toml",
+    "dev:cf": "wrangler dev --config ../../wrangler.toml"
+  },
+  "dependencies": {
+    "@flowforge/backend": "workspace:*",
+    "@flowforge/shared": "workspace:*",
+    "hono": "^4.13.28"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "wrangler": "^4.177.0"
+  }
+}

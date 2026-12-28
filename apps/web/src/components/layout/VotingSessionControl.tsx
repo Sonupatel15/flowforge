@@ -147,7 +147,8 @@ export function VotingSessionControl({ readOnly }: { readOnly: boolean }): React
             ) : (
               <Vote className="size-3.5" />
             )}
-            <span className="hidden md:inline">{triggerLabel}</span>
+            {/* Icon only until a vote is running, to keep the bar short. */}
+            {status !== 'none' && <span className="hidden md:inline">{triggerLabel}</span>}
           </Button>
         </PopoverTrigger>
       </Tooltip>

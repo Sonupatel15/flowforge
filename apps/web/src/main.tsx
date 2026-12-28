@@ -6,6 +6,7 @@ import { createRoot } from 'react-dom/client';
 
 import { AppErrorBoundary } from '@/components/layout/AppErrorBoundary';
 import { initPwa } from '@/lib/pwa';
+import { initSession } from '@/lib/session';
 
 import { App } from './App';
 
@@ -14,12 +15,16 @@ if (!rootElement) {
   throw new Error('Root element #root not found.');
 }
 
+const root = rootElement;
 initPwa();
 
-createRoot(rootElement).render(
-  <StrictMode>
-    <AppErrorBoundary>
-      <App />
-    </AppErrorBoundary>
-  </StrictMode>,
-);
+// Who is signed in decides where sheets are stored, so it is known before the first render.
+void initSession().finally(() => {
+  createRoot(root).render(
+    <StrictMode>
+      <AppErrorBoundary>
+        <App />
+      </AppErrorBoundary>
+    </StrictMode>,
+  );
+});

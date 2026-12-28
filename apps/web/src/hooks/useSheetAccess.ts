@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useRoute } from '@/lib/router';
+import { useSessionStore } from '@/lib/session';
 import {
   canCommentWith,
   isCanvasReadOnlyFor,
@@ -21,15 +22,24 @@ export interface SheetAccess {
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
 /**
- * What the open sheet's share link allows. Server-mode links carry the grant in the URL; sheets
- * opened from a static link remember theirs in this browser. Enforced by the app only.
+ * What the open sheet allows. Sheets shared with a signed-in person use their role (enforced by
+ * the server); server-mode links carry a grant in the URL; sheets opened from a static link
+ * remember theirs in this browser (those two are enforced by the app only).
  */
 export function useSheetAccess(): SheetAccess {
   const route = useRoute();
   const storedGrant = usePlatformUiStore((state) =>
     route.boardId ? (state.sheetGrants[route.boardId] ?? null) : null,
   );
-  const grant = route.share ?? storedGrant;
+  // A sheet shared with the signed-in person as view / comment is enforced by the server too.
+  const serverRole = useSessionStore((state) =>
+    route.boardId ? (state.roles[route.boardId] ?? null) : null,
+  );
+  const roleGrant: ShareGrant | null =
+    serverRole === 'view' || serverRole === 'comment'
+      ? { permission: serverRole, expiresAt: null }
+      : null;
+  const grant = roleGrant ?? route.share ?? storedGrant;
   const [now, setNow] = useState(() => Date.now());
 
   // Re-render when the grant expires while the sheet is open.

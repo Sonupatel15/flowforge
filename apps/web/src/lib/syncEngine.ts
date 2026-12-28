@@ -12,9 +12,16 @@ import {
   rebaseAfterReconnect,
   savePendingEdits,
 } from './offlineQueue';
-import { diffGraphs, type SyncOperation } from './sync';
+import { diffGraphs, type SyncOperation, toSaveChanges } from './sync';
+import { openVisibleEventSource, type VisibleEventSource } from './visibleEventSource';
 
-const SAVE_DEBOUNCE_MS = isLocalStorageMode() ? 200 : 450;
+/** Upper bound per bulk save request (the server accepts up to 2000 per list). */
+const MAX_OPERATIONS_PER_REQUEST = 1000;
+
+/** Browser saves are cheap; server saves are batched a little more. */
+function saveDebounceMs(): number {
+  return isLocalStorageMode() ? 200 : 450;
+}
 
 export type SyncStatus = 'saving' | 'saved' | 'error';
 
@@ -67,7 +74,7 @@ export class BoardSyncEngine {
   private refreshRequested = false;
   private pendingActor: string | null = null;
   private hadConnectionError = false;
-  private eventSource: EventSource | null = null;
+  private eventSource: VisibleEventSource | null = null;
   private unsubscribeLocalEvents: (() => void) | null = null;
   private unsubscribeStore: (() => void) | null = null;
   private stopped = false;
@@ -150,7 +157,7 @@ export class BoardSyncEngine {
     this.strokeSaveTimer = window.setTimeout(() => {
       this.strokeSaveTimer = null;
       void this.saveStrokes();
-    }, SAVE_DEBOUNCE_MS);
+    }, saveDebounceMs());
   }
 
   /** Freehand annotations are stored on the board itself, so they are saved as one list. */
@@ -199,7 +206,7 @@ export class BoardSyncEngine {
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
       void this.flush();
-    }, SAVE_DEBOUNCE_MS);
+    }, saveDebounceMs());
   }
 
   private async flush(): Promise<void> {
@@ -219,8 +226,12 @@ export class BoardSyncEngine {
 
     this.isFlushing = true;
     try {
-      for (const operation of operations) {
-        await this.runOperation(operation);
+      if (isLocalStorageMode()) {
+        for (const operation of operations) {
+          await this.runOperation(operation);
+        }
+      } else {
+        await this.saveToServer(operations);
       }
       this.lastSynced = target;
       this.callbacks.onStatusChange('saved');
@@ -247,6 +258,21 @@ export class BoardSyncEngine {
       return;
     }
     await this.runRequestedRefresh();
+  }
+
+  /**
+   * Server mode: the whole save goes in one request (in chunks only for very large saves; the
+   * operation order keeps every chunk valid on its own).
+   */
+  private async saveToServer(operations: SyncOperation[]): Promise<void> {
+    for (let start = 0; start < operations.length; start += MAX_OPERATIONS_PER_REQUEST) {
+      const chunk = operations.slice(start, start + MAX_OPERATIONS_PER_REQUEST);
+      const result = await api.saveChanges(this.boardId, toSaveChanges(chunk));
+      // The server's copy differs from ours (merged text, or changes to deleted items): reload it.
+      if (result.skipped > 0 || result.textMerged > 0 || result.textConflicts > 0) {
+        this.refreshRequested = true;
+      }
+    }
   }
 
   private async runOperation(operation: SyncOperation): Promise<void> {
@@ -406,9 +432,15 @@ export class BoardSyncEngine {
     if (typeof EventSource === 'undefined') {
       return;
     }
-    const source = new EventSource(api.boardEventsUrl(this.boardId));
-    this.eventSource = source;
+    // Closed while the tab is hidden; changes made meanwhile are fetched when it reopens.
+    this.eventSource = openVisibleEventSource(
+      api.boardEventsUrl(this.boardId),
+      (source) => this.attachEventHandlers(source),
+      () => this.requestRefresh(null),
+    );
+  }
 
+  private attachEventHandlers(source: EventSource): void {
     source.onmessage = (message: MessageEvent<string>) => {
       let event: BoardEvent;
       try {

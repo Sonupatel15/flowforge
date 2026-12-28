@@ -1,4 +1,4 @@
-import { Copy, Info, Link } from 'lucide-react';
+import { Copy, Info, Link, LogIn } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -17,6 +17,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
 import { copyShareLink } from '@/lib/actions';
 import { isLocalStorageMode } from '@/lib/api';
+import { useSessionStore } from '@/lib/session';
 import {
   EXPIRY_PRESET_LABELS,
   EXPIRY_PRESETS,
@@ -32,6 +33,8 @@ import {
 } from '@/lib/shareAccess';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
+
+import { PeopleSharePanel } from './PeopleSharePanel';
 
 function storedDefault(boardId: string | null): {
   permission: SharePermission;
@@ -53,10 +56,27 @@ export function ShareDialog({ readOnly }: { readOnly: boolean }): React.JSX.Elem
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-lg">
-        {open && <ShareDialogBody readOnly={readOnly} onClose={() => setOpen(false)} />}
+        {open && <ShareDialogContent readOnly={readOnly} onClose={() => setOpen(false)} />}
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Signed in with cloud sheets: share with people. Otherwise: a link (as before). */
+function ShareDialogContent({
+  readOnly,
+  onClose,
+}: {
+  readOnly: boolean;
+  onClose: () => void;
+}): React.JSX.Element {
+  const boardId = useGraphStore((state) => state.boardId);
+  const boardName = useGraphStore((state) => state.boardName);
+  const signedIn = useSessionStore((state) => state.user !== null);
+  if (signedIn && !isLocalStorageMode() && boardId) {
+    return <PeopleSharePanel boardId={boardId} boardName={boardName} onClose={onClose} />;
+  }
+  return <ShareDialogBody readOnly={readOnly} onClose={onClose} />;
 }
 
 function ShareDialogBody({
@@ -84,6 +104,7 @@ function ShareDialogBody({
   const [saveAsDefault, setSaveAsDefault] = useState(false);
   const [busy, setBusy] = useState(false);
   const staticMode = isLocalStorageMode();
+  const authEnabled = useSessionStore((state) => Boolean(state.auth?.enabled && !state.user));
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -120,6 +141,27 @@ function ShareDialogBody({
           Choose what people who open the link can do, and when it stops working.
         </DialogDescription>
       </DialogHeader>
+
+      {authEnabled && (
+        <div className="flex items-center gap-3 rounded-md border border-primary/30 bg-primary/5 p-2.5 text-sm">
+          <p className="flex-1">
+            <span className="font-medium">Work on it together?</span>{' '}
+            <span className="text-muted-foreground">
+              Sign in to invite people by email and edit live with them.
+            </span>
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              onClose();
+              useSessionStore.getState().openDialog('sign-in');
+            }}
+          >
+            <LogIn /> Sign in
+          </Button>
+        </div>
+      )}
 
       <fieldset className="space-y-2">
         <legend className="text-xs font-medium uppercase tracking-wide text-muted-foreground">

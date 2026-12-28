@@ -1,7 +1,7 @@
 import type { ConnectionEdge, RoleNode } from '@flowforge/shared';
 import { describe, expect, it } from 'vitest';
 
-import { diffGraphs } from '@/lib/sync';
+import { diffGraphs, toSaveChanges } from '@/lib/sync';
 
 function node(id: string, overrides: Partial<RoleNode> = {}): RoleNode {
   return {
@@ -74,8 +74,25 @@ describe('diffGraphs', () => {
     const before = { nodes: [node('a')], edges: [] };
     const after = { nodes: [node('a', { title: 'New', inputs: ['x'] })], edges: [] };
     expect(diffGraphs(before, after)).toEqual([
-      { kind: 'update-node', id: 'a', patch: { title: 'New', inputs: ['x'] } },
+      {
+        kind: 'update-node',
+        id: 'a',
+        patch: { title: 'New', inputs: ['x'] },
+        // Previous text values travel along so the server can merge concurrent edits.
+        base: { title: 'a' },
+      },
     ]);
+  });
+
+  it('turns operations into one bulk save body', () => {
+    const before = { nodes: [node('a'), node('gone')], edges: [] };
+    const after = { nodes: [node('a', { title: 'New' }), node('b')], edges: [edge('e', 'a', 'b')] };
+    const body = toSaveChanges(diffGraphs(before, after));
+    expect(body.nodes.create?.map((created) => created.id)).toEqual(['b']);
+    expect(body.nodes.create?.[0]).not.toHaveProperty('boardId');
+    expect(body.nodes.update).toEqual([{ id: 'a', patch: { title: 'New' }, base: { title: 'a' } }]);
+    expect(body.nodes.delete).toEqual(['gone']);
+    expect(body.edges.create?.map((created) => created.id)).toEqual(['e']);
   });
 
   it('creates nodes before edges and deletes edges before nodes', () => {

@@ -1,0 +1,11 @@
+# Dedicated Wrangler config used only to apply db/migrations to the shared preview D1 database
+# before deploying a Worker Preview (`pnpm db:migrate:preview` / `pnpm cf:deploy:preview`).
+# Keep database_name and database_id in sync with [[previews.d1_databases]] in wrangler.toml.
+name = "flowforge"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "flowforge-preview"
+database_id = "350e6e71-fb72-4317-9b59-f4017c2e915c"
+migrations_dir = "db/migrations"

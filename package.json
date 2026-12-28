@@ -7,6 +7,7 @@
   "engines": {
     "node": ">=24.0.0"
   },
+  "packageManager": "pnpm@10.34.10",
   "scripts": {
     "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm --filter @flowforge/server dev\" \"pnpm --filter @flowforge/web dev\"",
     "dev:web": "pnpm --filter @flowforge/web dev",
@@ -18,7 +19,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test"
+    "test": "pnpm -r test",
+    "db:migrate:local": "pnpm --filter @flowforge/worker db:migrate:local",
+    "db:migrate:prod": "pnpm --filter @flowforge/worker db:migrate:prod",
+    "db:migrate:preview": "pnpm --filter @flowforge/worker db:migrate:preview",
+    "cf:deploy": "pnpm --filter @flowforge/worker cf:deploy",
+    "cf:deploy:preview": "pnpm --filter @flowforge/worker cf:deploy:preview"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

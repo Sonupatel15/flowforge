@@ -7,6 +7,7 @@ import { useUiStore } from '@/store/uiStore';
 
 import { saveStories } from './actions';
 import { downloadText } from './download';
+import { writeAndPrint } from './printWindow';
 import {
   buildStoryDeckHtml,
   defaultStepTitle,
@@ -304,7 +305,5 @@ export async function exportStory(storyId: string, format: StoryDeckFormat): Pro
     );
     return;
   }
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
+  writeAndPrint(printWindow, html);
 }
