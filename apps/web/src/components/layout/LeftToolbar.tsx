@@ -21,7 +21,6 @@ import {
   Filter,
   Flame,
   Grid2x2Check,
-  Grid3X3,
   Hand,
   Heading1,
   Highlighter,
@@ -36,10 +35,12 @@ import {
   MessageSquareOff,
   MousePointer2,
   Network,
+  PanelsTopLeft,
   PenTool,
   Plus,
   RectangleHorizontal,
   Redo2,
+  RefreshCcwDot,
   Route,
   Rows3,
   ShieldAlert,
@@ -161,6 +162,8 @@ interface ToolGroupButtonProps {
   disabled?: boolean;
   /** Extra controls under the options, e.g. a setting shared by all of them. */
   footer?: React.ReactNode;
+  /** Show the active option's icon and highlight on the button (off for groups of toggles). */
+  highlightActive?: boolean;
 }
 
 /**
@@ -175,8 +178,9 @@ function ToolGroupButton({
   variants,
   disabled,
   footer,
+  highlightActive = true,
 }: ToolGroupButtonProps): React.JSX.Element {
-  const activeVariant = variants.find((variant) => variant.active);
+  const activeVariant = highlightActive ? variants.find((variant) => variant.active) : undefined;
   const Icon = activeVariant?.icon ?? icon;
   return (
     <DropdownMenu>
@@ -286,6 +290,8 @@ function stencilById(id: string): StencilItem {
 }
 
 function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.Element {
+  const sketchMode = useUiStore((state) => state.sketchMode);
+  const setSketchMode = useUiStore((state) => state.setSketchMode);
   const snapToGrid = useUiStore((state) => state.snapToGrid);
   const setSnapToGrid = useUiStore((state) => state.setSnapToGrid);
   const canvasBackground = useUiStore((state) => state.canvasBackground);
@@ -315,7 +321,7 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
     <Popover>
       <Tooltip
         content="Canvas & Display Options"
-        description="Change connector routing (Curved, Elbow, Straight, L-shape, Z-shape, Smart), background grid, and card I/O visibility."
+        description="Connector routing (Curved, Elbow, Straight, L-shape, Z-shape, Smart), background, sketch mode, snap to grid and card I/O visibility."
         side="right"
       >
         <PopoverTrigger asChild>
@@ -444,6 +450,19 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
               checked={showLineBridges}
               onCheckedChange={setShowLineBridges}
               aria-label="Line bridges at crossings"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+            <div>
+              <div>Sketch mode</div>
+              <div className="text-[11px] text-muted-foreground">
+                Hand-drawn whiteboard look instead of crisp cards
+              </div>
+            </div>
+            <Switch
+              checked={sketchMode}
+              onCheckedChange={setSketchMode}
+              aria-label="Sketch mode"
             />
           </label>
           {!readOnly && (
@@ -669,12 +688,10 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
   const viewMode = useUiStore((state) => state.viewMode);
   const canvasTool = useUiStore((state) => state.canvasTool);
   const setCanvasTool = useUiStore((state) => state.setCanvasTool);
-  const snapToGrid = useUiStore((state) => state.snapToGrid);
-  const setSnapToGrid = useUiStore((state) => state.setSnapToGrid);
   const libraryOpen = useUiStore((state) => state.libraryOpen);
   const setLibraryOpen = useUiStore((state) => state.setLibraryOpen);
-  const sketchMode = useUiStore((state) => state.sketchMode);
-  const setSketchMode = useUiStore((state) => state.setSketchMode);
+  const detectCycles = useViewAidsStore((state) => state.detectCycles);
+  const setDetectCycles = useViewAidsStore((state) => state.setDetectCycles);
   const showMinimap = useUiStore((state) => state.showMinimap);
   const outlineOpen = useUiStore((state) => state.outlineOpen);
   const setShowMinimap = useUiStore((state) => state.setShowMinimap);
@@ -726,17 +743,19 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
               onClick={() => setCanvasTool(canvasTool === 'connect' ? 'select' : 'connect')}
             />
           )}
-          <ToolButton
-            label="Glowing Laser Pointer (K)"
-            description="Point & highlight areas live during walkthroughs with a smooth fading neon trail."
-            icon={Flame}
-            active={canvasTool === 'laser'}
-            onClick={() => setCanvasTool(canvasTool === 'laser' ? 'select' : 'laser')}
-          />
+          {readOnly && (
+            <ToolButton
+              label="Glowing Laser Pointer (K)"
+              description="Point & highlight areas live during walkthroughs with a smooth fading neon trail."
+              icon={Flame}
+              active={canvasTool === 'laser'}
+              onClick={() => setCanvasTool(canvasTool === 'laser' ? 'select' : 'laser')}
+            />
+          )}
           {!readOnly && (
             <ToolGroupButton
-              label="Draw: Pen, Highlighter & Eraser"
-              description="Freehand sketches, highlights and erasing directly on the sheet."
+              label="Draw & Point: Pen, Highlighter, Eraser, Laser"
+              description="Freehand sketches, highlights, erasing, and a laser pointer for walkthroughs."
               icon={Brush}
               variants={[
                 {
@@ -766,6 +785,15 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
                   onSelect: () => setCanvasTool('eraser'),
                 },
                 {
+                  id: 'laser',
+                  label: 'Glowing laser pointer',
+                  description: 'Point & highlight live with a fading neon trail',
+                  shortcut: 'K',
+                  icon: Flame,
+                  active: canvasTool === 'laser',
+                  onSelect: () => setCanvasTool('laser'),
+                },
+                {
                   id: 'stop',
                   label: 'Stop drawing',
                   description: 'Back to Select & Move',
@@ -776,22 +804,36 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
               ]}
             />
           )}
-          <ToolButton
-            label={
-              trafficSimulation
-                ? 'Stop Traffic Simulation'
-                : 'Simulate Live Traffic Flow'
-            }
-            description="Animate flowing packets along all connections to visualize live data & request flow."
-            icon={Activity}
-            active={trafficSimulation}
-            onClick={() => setTrafficSimulation(!trafficSimulation)}
-          />
-          <ToolButton
-            label="Architecture Health & SPOF Linter"
-            description="Scan for Single Points of Failure, cycles, critical-path latency, and Mermaid sequence diagrams."
+          <ToolGroupButton
+            label="Analyze: Health, Traffic & Cycles"
+            description="Architecture health & SPOF linter, live traffic simulation, and the circular-dependency check."
             icon={ShieldAlert}
-            onClick={() => useUiStore.getState().setArchitectureLintOpen(true)}
+            variants={[
+              {
+                id: 'health',
+                label: 'Architecture Health & SPOF Linter',
+                description: 'SPOFs, client→DB links, critical-path latency, sequence diagrams',
+                icon: ShieldAlert,
+                onSelect: () => useUiStore.getState().setArchitectureLintOpen(true),
+              },
+              {
+                id: 'traffic',
+                label: trafficSimulation ? 'Stop traffic simulation' : 'Simulate live traffic flow',
+                description: 'Animated packets along every connection',
+                icon: Activity,
+                active: trafficSimulation,
+                onSelect: () => setTrafficSimulation(!trafficSimulation),
+              },
+              {
+                id: 'cycles',
+                label: detectCycles
+                  ? 'Circular-dependency check: ON'
+                  : 'Circular-dependency check: OFF',
+                description: 'System-design components only; org & workflow loops are ignored',
+                icon: RefreshCcwDot,
+                onSelect: () => setDetectCycles(!detectCycles),
+              },
+            ]}
           />
           <div className="my-1 h-px w-7 shrink-0 bg-border" />
         </>
@@ -931,24 +973,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
               },
             ]}
           />
-          {is2D && (
-            <>
-              <ToolButton
-                label={sketchMode ? 'Sketch Mode: ON' : 'Excalidraw Sketch Mode'}
-                description="Switch between hand-drawn whiteboard feel and crisp engineering cards."
-                icon={PenTool}
-                active={sketchMode}
-                onClick={() => setSketchMode(!sketchMode)}
-              />
-              <ToolButton
-                label={snapToGrid ? 'Grid Snap: ON' : 'Snap to 16px Grid'}
-                description="Snap moved nodes to a 16px alignment grid, or turn off for freeform placement."
-                icon={Grid3X3}
-                active={snapToGrid}
-                onClick={() => setSnapToGrid(!snapToGrid)}
-              />
-            </>
-          )}
           <div className="my-1 h-px w-7 shrink-0 bg-border" />
         </>
       )}
@@ -975,19 +999,43 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
           )}
         </Button>
       </Tooltip>
-      <ToolButton
-        label={showMinimap ? 'Hide MiniMap' : 'Show MiniMap'}
-        description="Toggle the bird's-eye overview map in the bottom-right corner."
-        icon={MapIcon}
-        active={showMinimap}
-        onClick={() => setShowMinimap(!showMinimap)}
-      />
-      <ToolButton
-        label={outlineOpen ? 'Hide Outline (Alt+O)' : 'Show Outline (Alt+O)'}
-        description="A keyboard and screen-reader friendly tree of lanes, frames, nodes and connections."
-        icon={ListTree}
-        active={outlineOpen}
-        onClick={() => useUiStore.getState().setOutlineOpen(!outlineOpen)}
+      <ToolGroupButton
+        label="Panels: MiniMap, Outline & History"
+        description="Show or hide the overview map, the outline tree and the undo history."
+        icon={PanelsTopLeft}
+        highlightActive={false}
+        variants={[
+          {
+            id: 'minimap',
+            label: showMinimap ? 'Hide MiniMap' : 'Show MiniMap',
+            description: "Bird's-eye overview in the bottom-right corner",
+            icon: MapIcon,
+            active: showMinimap,
+            onSelect: () => setShowMinimap(!showMinimap),
+          },
+          {
+            id: 'outline',
+            label: outlineOpen ? 'Hide Outline' : 'Show Outline',
+            description: 'Keyboard & screen-reader friendly tree of the sheet',
+            shortcut: 'Alt+O',
+            icon: ListTree,
+            active: outlineOpen,
+            onSelect: () => useUiStore.getState().setOutlineOpen(!outlineOpen),
+          },
+          ...(readOnly
+            ? []
+            : [
+                {
+                  id: 'history',
+                  label: historyPanelOpen ? 'Hide Undo History' : 'Show Undo History',
+                  description: 'Recent changes; click one to jump back to it',
+                  icon: History,
+                  active: historyPanelOpen,
+                  onSelect: () =>
+                    usePlatformUiStore.getState().setHistoryPanelOpen(!historyPanelOpen),
+                },
+              ]),
+        ]}
       />
       <ToolButton
         label="Fit to View (F)"
@@ -1011,13 +1059,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
             icon={Redo2}
             onClick={() => useGraphStore.getState().redo()}
             disabled={!canRedo}
-          />
-          <ToolButton
-            label={historyPanelOpen ? 'Hide Undo History' : 'Show Undo History'}
-            description="A list of recent changes on this sheet; click one to jump back to it."
-            icon={History}
-            active={historyPanelOpen}
-            onClick={() => usePlatformUiStore.getState().setHistoryPanelOpen(!historyPanelOpen)}
           />
         </>
       )}

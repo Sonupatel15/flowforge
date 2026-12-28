@@ -19,6 +19,7 @@ const apiMock = vi.hoisted(() => ({
   updateEdge: vi.fn(),
   deleteEdge: vi.fn(),
   updateBoard: vi.fn(),
+  saveChanges: vi.fn(),
   boardEventsUrl: (id: string) => `/api/boards/${id}/events`,
 }));
 
@@ -39,6 +40,15 @@ function memoryStorage(): Storage {
     setItem: (key, value) => void data.set(key, value),
     removeItem: (key) => void data.delete(key),
   };
+}
+
+const SAVED = { added: 1, changed: 0, removed: 0, skipped: 0, textMerged: 0, textConflicts: 0 };
+
+/** Titles of the nodes created by the bulk save calls, in call order. */
+function createdTitles(): string[] {
+  return apiMock.saveChanges.mock.calls.flatMap(
+    (call) => (call[1].nodes?.create ?? []).map((created: { title: string }) => created.title),
+  );
 }
 
 function board(nodes = [node('a')]): Board {
@@ -145,11 +155,11 @@ describe('BoardSyncEngine offline handling (server mode)', () => {
     const engine = new BoardSyncEngine(initial, false, callbacks);
     engine.start();
 
-    apiMock.createNode.mockRejectedValue(new ApiError(0, 'Cannot reach the FlowForge server.'));
+    apiMock.saveChanges.mockRejectedValue(new ApiError(0, 'Cannot reach the FlowForge server.'));
     useGraphStore.getState().addNode({ position: { x: 10, y: 10 }, title: 'Offline idea' });
     await vi.advanceTimersByTimeAsync(1000);
 
-    expect(apiMock.createNode).toHaveBeenCalledTimes(1);
+    expect(apiMock.saveChanges).toHaveBeenCalledTimes(1);
     expect(callbacks.onSaveError).toHaveBeenCalledTimes(1);
     expect(loadPendingEdits(storage, 'b1')?.nodes).toHaveLength(2);
 
@@ -160,13 +170,15 @@ describe('BoardSyncEngine offline handling (server mode)', () => {
     expect(loadPendingEdits(storage, 'b1')?.nodes).toHaveLength(3);
 
     // Back online: the server still has only the original node.
-    apiMock.createNode.mockResolvedValue(undefined);
+    apiMock.saveChanges.mockReset();
+    apiMock.saveChanges.mockResolvedValue(SAVED);
     apiMock.getBoard.mockResolvedValue(board());
     window.dispatchEvent(new Event('online'));
     await vi.advanceTimersByTimeAsync(1000);
 
-    const created = apiMock.createNode.mock.calls.slice(-2).map((call) => call[1].title);
-    expect(created.sort()).toEqual(['Offline idea', 'Second']);
+    // Both offline nodes go to the server in one request.
+    expect(apiMock.saveChanges).toHaveBeenCalledTimes(1);
+    expect(createdTitles().sort()).toEqual(['Offline idea', 'Second']);
     expect(loadPendingEdits(storage, 'b1')).toBeNull();
     expect(callbacks.onStatusChange).toHaveBeenLastCalledWith('saved');
     engine.stop();
@@ -183,7 +195,7 @@ describe('BoardSyncEngine offline handling (server mode)', () => {
       edges: [],
       freehandStrokes: [],
     });
-    apiMock.createNode.mockResolvedValue(undefined);
+    apiMock.saveChanges.mockResolvedValue(SAVED);
     apiMock.getBoard.mockResolvedValue(board([...initial.nodes, node('kept')]));
 
     useGraphStore.getState().loadBoard(initial);
@@ -193,8 +205,8 @@ describe('BoardSyncEngine offline handling (server mode)', () => {
     expect(useGraphStore.getState().nodes.map((n) => n.id)).toContain('kept');
 
     await vi.advanceTimersByTimeAsync(1000);
-    expect(apiMock.createNode).toHaveBeenCalledTimes(1);
-    expect(apiMock.createNode.mock.calls[0][1].title).toBe('Kept offline');
+    expect(apiMock.saveChanges).toHaveBeenCalledTimes(1);
+    expect(createdTitles()).toEqual(['Kept offline']);
     expect(loadPendingEdits(storage, 'b1')).toBeNull();
     engine.stop();
   });

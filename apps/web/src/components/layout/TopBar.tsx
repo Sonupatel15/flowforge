@@ -21,6 +21,7 @@ import {
   ListOrdered,
   Monitor,
   Moon,
+  MoreHorizontal,
   Pencil,
   Play,
   Presentation,
@@ -72,12 +73,14 @@ import {
   startPresentation,
 } from '@/lib/actions';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
+import { useSessionStore } from '@/lib/session';
 import { exportStory, startStoryRecording } from '@/lib/storyTools';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { type ThemePreference, useUiStore } from '@/store/uiStore';
 
+import { AccountMenu } from './AccountMenu';
 import { AppConnectivity } from './AppConnectivity';
 import { AttentionInbox } from './AttentionInbox';
 import { BoardMenu } from './BoardMenu';
@@ -90,12 +93,6 @@ interface TopBarProps {
   readOnly: boolean;
 }
 
-const NEXT_THEME: Record<ThemePreference, ThemePreference> = {
-  system: 'light',
-  light: 'dark',
-  dark: 'system',
-};
-
 function runReportExport(task: () => Promise<void>): void {
   task().catch((error: unknown) => {
     toast.error('Export failed', {
@@ -104,30 +101,73 @@ function runReportExport(task: () => Promise<void>): void {
   });
 }
 
-function ThemeToggle(): React.JSX.Element {
+const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof Monitor }> = [
+  { value: 'system', label: 'System theme', icon: Monitor },
+  { value: 'light', label: 'Light theme', icon: Sun },
+  { value: 'dark', label: 'Dark theme', icon: Moon },
+];
+
+/**
+ * Less frequent tools in one menu, so the bar never needs scrolling: guide, command palette,
+ * I/O analysis, theme and keyboard shortcuts.
+ */
+function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Element {
   const theme = useUiStore((state) => state.theme);
   const setTheme = useUiStore((state) => state.setTheme);
-  let Icon = Monitor;
-  if (theme === 'light') {
-    Icon = Sun;
-  } else if (theme === 'dark') {
-    Icon = Moon;
-  }
+  const [nameDialogOpen, setNameDialogOpen] = useState(false);
   return (
-    <Tooltip
-      content={`Theme: ${theme}`}
-      description="Click to cycle between System, Light, and Dark themes."
-    >
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="size-8 shrink-0"
-        onClick={() => setTheme(NEXT_THEME[theme])}
-        aria-label={`Theme: ${theme}`}
-      >
-        <Icon className="size-4" />
-      </Button>
-    </Tooltip>
+    <>
+      <DropdownMenu>
+        <Tooltip content="More" description="Guide, command palette, I/O analysis, theme and shortcuts.">
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" className="size-8 shrink-0" aria-label="More tools">
+              <MoreHorizontal className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setGuideOpen(true)}>
+            <BookOpen className="text-primary" /> Platform Guide &amp; instructions
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setCommandPaletteOpen(true)}>
+            <Command /> Command palette
+            <DropdownMenuShortcut>Ctrl+K</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setAnalysisOpen(true)}>
+            <Table2 /> Analyze inputs &amp; outputs
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setHelpOpen(true)}>
+            <HelpCircle /> Keyboard shortcuts
+            <DropdownMenuShortcut>?</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          {showNameItem && (
+            <DropdownMenuItem onSelect={() => setNameDialogOpen(true)}>
+              <UserRound /> Display name…
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>Theme</DropdownMenuLabel>
+          {THEME_OPTIONS.map((option) => {
+            const Icon = option.icon;
+            return (
+              <DropdownMenuItem
+                key={option.value}
+                role="menuitemradio"
+                aria-checked={theme === option.value}
+                onSelect={(event) => {
+                  event.preventDefault();
+                  setTheme(option.value);
+                }}
+                className={cn(theme === option.value && 'bg-primary/10 text-primary')}
+              >
+                <Icon /> {option.label}
+              </DropdownMenuItem>
+            );
+          })}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <NamePromptDialog open={nameDialogOpen} onOpenChange={setNameDialogOpen} />
+    </>
   );
 }
 
@@ -428,9 +468,9 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
 }
 
 export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
-  const userName = useUiStore((state) => state.userName);
-  const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const canCommentOnly = useSheetAccess().grant?.permission === 'comment';
+  const authEnabled = useSessionStore((state) => state.auth?.enabled ?? false);
+  const signedIn = useSessionStore((state) => state.user !== null);
 
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-2 overflow-x-auto overflow-y-hidden border-b bg-background px-2 sm:px-3">
@@ -455,96 +495,39 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
         <SearchBox />
       </div>
 
-      {/* Right: Tools, Guide, Commands, View, Export & User */}
+      {/* Right: live status, view, present, export / share, more, account */}
       <div className="flex shrink-0 items-center gap-1.5">
         <PresenceAvatars />
         <AttentionInbox />
-        <VotingSessionControl readOnly={readOnly} />
         <AppConnectivity />
+        <VotingSessionControl readOnly={readOnly} />
         <WorkshopTimer />
-        <Tooltip
-          content="Platform Guide & Instructions"
-          description="Step-by-step instructions explaining every tool, icon, shape, and workflow."
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 gap-1.5 px-2.5 text-xs"
-            aria-label="Platform Guide"
-            onClick={() => useUiStore.getState().setGuideOpen(true)}
-          >
-            <BookOpen className="size-3.5 text-primary" />
-            <span className="hidden lg:inline">Guide</span>
-          </Button>
-        </Tooltip>
-        <Tooltip
-          content="Command Palette (Ctrl+K)"
-          description="Quickly insert any component, run actions, or search nodes across all sheets."
-        >
-          <Button
-            variant="outline"
-            size="sm"
-            className="shrink-0 gap-1.5 px-2.5 text-xs text-muted-foreground"
-            aria-label="Commands"
-            onClick={() => useUiStore.getState().setCommandPaletteOpen(true)}
-          >
-            <Command className="size-3.5" />
-            <span className="hidden xl:inline">Commands</span>
-          </Button>
-        </Tooltip>
         <ViewToggle />
+        <PresentMenu readOnly={readOnly} />
+        <ExportMenu readOnly={readOnly} />
         <Tooltip
-          content="Analyze Inputs & Outputs"
-          description="View a structured I/O matrix and end-to-end flow chains across all nodes."
+          content="Share"
+          description={
+            signedIn
+              ? 'Invite people by email to view, comment or edit this sheet together.'
+              : 'Copy a link to this sheet. Sign in to collaborate live.'
+          }
         >
           <Button
             variant="outline"
             size="sm"
             className="shrink-0 gap-1.5 px-2.5"
-            aria-label="Analyze I/O"
-            onClick={() => useUiStore.getState().setAnalysisOpen(true)}
+            aria-label="Share"
+            onClick={() => usePlatformUiStore.getState().setShareDialogOpen(true)}
           >
-            <Table2 className="size-3.5" />
-            <span className="hidden 2xl:inline">Analyze I/O</span>
+            <Share2 className="size-3.5" />
+            <span className="hidden lg:inline">Share</span>
           </Button>
         </Tooltip>
-        <PresentMenu readOnly={readOnly} />
-        <ExportMenu readOnly={readOnly} />
         <div className="mx-0.5 h-5 w-px shrink-0 bg-border" />
-        <ThemeToggle />
-        <Tooltip
-          content="Keyboard Shortcuts (?)"
-          description="View the quick keyboard shortcut reference."
-        >
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="size-8 shrink-0"
-            onClick={() => useUiStore.getState().setHelpOpen(true)}
-            aria-label="Keyboard shortcuts"
-          >
-            <HelpCircle className="size-4" />
-          </Button>
-        </Tooltip>
-        {!readOnly && (
-          <Tooltip
-            content={userName ? `Signed in as ${userName}` : 'Set your display name'}
-            description="Your name is recorded as the author on nodes and comments you create."
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 max-w-[130px] shrink-0 gap-1.5 px-2"
-              onClick={() => setNameDialogOpen(true)}
-              aria-label="Change your name"
-            >
-              <UserRound className="size-4 shrink-0" />
-              <span className="hidden truncate 2xl:inline">{userName || 'Set name'}</span>
-            </Button>
-          </Tooltip>
-        )}
+        <MoreMenu showNameItem={authEnabled && !signedIn && !readOnly} />
+        <AccountMenu readOnly={readOnly} />
       </div>
-      <NamePromptDialog open={nameDialogOpen} onOpenChange={setNameDialogOpen} />
     </header>
   );
 }

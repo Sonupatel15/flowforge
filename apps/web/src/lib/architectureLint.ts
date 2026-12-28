@@ -1,4 +1,4 @@
-import type { ConnectionEdge, HealthRule, RoleNode } from '@flowforge/shared';
+import { CATEGORY_META, type ConnectionEdge, type HealthRule, type RoleNode } from '@flowforge/shared';
 
 import { evaluateHealthRules } from './healthRules';
 
@@ -19,12 +19,28 @@ export interface ArchitectureReport {
   findings: LintFinding[];
   criticalPathMs: number;
   criticalPathNodes: string[];
+  /** System-design components on the sheet (the only ones the circular-dependency check covers). */
+  systemComponentCount: number;
+}
+
+export interface ArchitectureOptions {
+  /**
+   * Look for circular dependencies between system-design components. Off by default: loops are
+   * normal in org charts and workflows (feedback, escalation), and only meaningful for services.
+   */
+  detectCycles?: boolean;
+}
+
+/** System-design component (client, compute, data, messaging…) as opposed to an org / workflow role. */
+export function isSystemComponent(node: RoleNode): boolean {
+  return CATEGORY_META[node.category]?.group === 'system';
 }
 
 export function analyzeArchitecture(
   nodes: RoleNode[],
   edges: ConnectionEdge[],
   healthRules: HealthRule[] = [],
+  options: ArchitectureOptions = {},
 ): ArchitectureReport {
   const findings: LintFinding[] = [];
   const activeNodes = nodes.filter(
@@ -117,25 +133,36 @@ export function analyzeArchitecture(
     });
   }
 
-  // 5. Circular dependencies (DFS)
+  // 5. Circular dependencies (DFS) — only between system-design components, and only on request.
+  const systemIds = new Set(activeNodes.filter(isSystemComponent).map((n) => n.id));
   const visited = new Set<string>();
-  const stack = new Set<string>();
+  const path: string[] = [];
+  const onPath = new Set<string>();
   const cycleNodes = new Set<string>();
   function dfs(id: string): void {
     visited.add(id);
-    stack.add(id);
+    path.push(id);
+    onPath.add(id);
     for (const e of outgoing.get(id) ?? []) {
+      if (!systemIds.has(e.target)) {
+        continue;
+      }
       if (!visited.has(e.target)) {
         dfs(e.target);
-      } else if (stack.has(e.target)) {
-        cycleNodes.add(id);
-        cycleNodes.add(e.target);
+      } else if (onPath.has(e.target)) {
+        // Every component from the target back to here is part of the loop.
+        for (const member of path.slice(path.indexOf(e.target))) {
+          cycleNodes.add(member);
+        }
       }
     }
-    stack.delete(id);
+    path.pop();
+    onPath.delete(id);
   }
-  for (const n of activeNodes) {
-    if (!visited.has(n.id)) dfs(n.id);
+  if (options.detectCycles) {
+    for (const id of systemIds) {
+      if (!visited.has(id)) dfs(id);
+    }
   }
   if (cycleNodes.size > 0) {
     const list = [...cycleNodes];
@@ -184,6 +211,7 @@ export function analyzeArchitecture(
     findings,
     criticalPathMs: bestMs,
     criticalPathNodes: bestPath,
+    systemComponentCount: systemIds.size,
   };
 }
 

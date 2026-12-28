@@ -1,28 +1,28 @@
+import { BoardRepository, MemoryEventHub, seedDatabase } from '@flowforge/backend';
 import type { Board, BoardSummary, ConnectionEdge, RoleNode } from '@flowforge/shared';
-import type { Response } from 'express';
+import { getRequestListener } from '@hono/node-server';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createApp } from '../app.js';
-import { openDatabase } from '../db.js';
-import { EventHub } from '../events.js';
-import { BoardRepository } from '../repository.js';
-import { seedDatabase } from '../seed.js';
+import { createServerApp } from '../app.js';
+import { SqliteDatabase } from '../sqliteDatabase.js';
+import { LOCAL_CONFIG } from './testConfig.js';
 
-type TestApp = ReturnType<typeof createApp>;
+type TestApp = ReturnType<typeof getRequestListener>;
 
-function createTestApp(): { app: TestApp; seedBoard: Board } {
-  const repo = new BoardRepository(openDatabase(':memory:'));
-  const seedBoard = seedDatabase(repo);
-  return { app: createApp({ repo }), seedBoard };
+async function createTestApp(): Promise<{ app: TestApp; seedBoard: Board }> {
+  const db = new SqliteDatabase(':memory:');
+  const app = await createServerApp({ db, config: LOCAL_CONFIG });
+  const seedBoard = await seedDatabase(new BoardRepository(db));
+  return { app: getRequestListener(app.fetch), seedBoard };
 }
 
 describe('boards API', () => {
   let app: TestApp;
   let seedBoard: Board;
 
-  beforeEach(() => {
-    ({ app, seedBoard } = createTestApp());
+  beforeEach(async () => {
+    ({ app, seedBoard } = await createTestApp());
   });
 
   it('lists the seeded Org Overview board', async () => {
@@ -95,8 +95,8 @@ describe('nodes and edges API', () => {
   let app: TestApp;
   let seedBoard: Board;
 
-  beforeEach(() => {
-    ({ app, seedBoard } = createTestApp());
+  beforeEach(async () => {
+    ({ app, seedBoard } = await createTestApp());
   });
 
   it('creates a node with a client-generated id and records the author', async () => {
@@ -339,8 +339,8 @@ describe('collaboration API', () => {
   let app: TestApp;
   let seedBoard: Board;
 
-  beforeEach(() => {
-    ({ app, seedBoard } = createTestApp());
+  beforeEach(async () => {
+    ({ app, seedBoard } = await createTestApp());
   });
 
   it('stores, returns and clears a voting session on the board', async () => {
@@ -392,27 +392,41 @@ describe('collaboration API', () => {
   });
 });
 
-describe('EventHub presence relay', () => {
-  it('sends presence as a named SSE event only to clients of that board', () => {
-    const hub = new EventHub();
-    const written: Record<string, string[]> = { a: [], b: [] };
-    function fakeResponse(key: 'a' | 'b'): Response {
-      return {
-        writeHead: () => undefined,
-        write: (chunk: string) => {
-          written[key].push(chunk);
-          return true;
-        },
-      } as unknown as Response;
+describe('MemoryEventHub presence relay', () => {
+  async function firstChunks(response: Response, count: number): Promise<string[]> {
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    while (chunks.length < count) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      chunks.push(decoder.decode(value));
     }
-    const stopA = hub.subscribe('board-a', fakeResponse('a'));
-    const stopB = hub.subscribe('board-b', fakeResponse('b'));
+    await reader.cancel();
+    return chunks;
+  }
+
+  it('sends presence as a named SSE event only to clients of that board', async () => {
+    const hub = new MemoryEventHub();
+    const streamA = hub.connect('board-a');
+    const streamB = hub.connect('board-b');
+    expect(streamA.headers.get('content-type')).toBe('text/event-stream');
     hub.publishPresence({ kind: 'leave', boardId: 'board-a', clientId: 'tab-1' });
-    stopA();
-    stopB();
-    expect(written.a.at(-1)).toBe(
+    hub.publish({
+      type: 'board-updated',
+      boardId: 'board-b',
+      clientId: null,
+      actor: null,
+      at: '2026-01-01T00:00:00.000Z',
+    });
+
+    const [, presence] = await firstChunks(streamA, 2);
+    expect(presence).toBe(
       'event: presence\ndata: {"kind":"leave","boardId":"board-a","clientId":"tab-1"}\n\n',
     );
-    expect(written.b.some((chunk) => chunk.includes('presence'))).toBe(false);
+    const [, update] = await firstChunks(streamB, 2);
+    expect(update.startsWith('data: ')).toBe(true);
+    expect(update.includes('presence')).toBe(false);
+    expect(hub.connectionCount('board-a')).toBe(0);
   });
 });

@@ -1,6 +1,9 @@
 import type {
+  AddMemberInput,
   ApiErrorBody,
   Board,
+  BoardAccessInfo,
+  BoardActivity,
   BoardComment,
   BoardSummary,
   ConnectionEdge,
@@ -10,6 +13,8 @@ import type {
   CreateNodeInput,
   PresenceMessage,
   RoleNode,
+  SaveChangesInput,
+  SheetRole,
   UpdateBoardInput,
   UpdateCommentInput,
   UpdateEdgeInput,
@@ -18,9 +23,11 @@ import type {
 
 import { CLIENT_ID } from './identity';
 import { localDb, setLocalDbUserName } from './localDb';
+import { storageMode, useSessionStore } from './session';
 
+/** True while sheets live in this browser (nobody signed in, or no API); see lib/session.ts. */
 export function isLocalStorageMode(): boolean {
-  return import.meta.env.VITE_STORAGE_MODE !== 'server';
+  return storageMode() === 'local';
 }
 
 export class ApiError extends Error {
@@ -93,15 +100,42 @@ async function requireFound<T>(value: T | null, entity: string): Promise<T> {
   return value;
 }
 
+/** Server listings carry the caller's role per sheet; remember it for read-only handling. */
+async function listServerBoards(): Promise<BoardSummary[]> {
+  const summaries = await request<BoardSummary[]>('GET', '/boards');
+  const roles: Record<string, NonNullable<BoardSummary['role']>> = {};
+  for (const summary of summaries) {
+    if (summary.role) roles[summary.id] = summary.role;
+  }
+  useSessionStore.getState().setRoles(roles);
+  return summaries;
+}
+
+/** Answer of POST /api/boards/:id/changes. */
+export interface SaveChangesResult {
+  added: number;
+  changed: number;
+  removed: number;
+  /** Changes to things someone else deleted meanwhile; the next refresh shows the real state. */
+  skipped: number;
+  /** Text fields someone else had also changed; the saved text merges both edits. */
+  textMerged: number;
+  /** Text edits that overlapped someone else's; this save's text was kept. */
+  textConflicts: number;
+}
+
+const memberPath = (boardId: string, email?: string): string =>
+  `/boards/${encodeURIComponent(boardId)}/members${email ? `/${encodeURIComponent(email)}` : ''}`;
+
 export const api = {
   listBoards: (): Promise<BoardSummary[]> =>
-    isLocalStorageMode() ? localDb.listBoards() : request('GET', '/boards'),
+    isLocalStorageMode() ? localDb.listBoards() : listServerBoards(),
 
   listFullBoards: async (): Promise<Board[]> => {
     if (isLocalStorageMode()) {
       return localDb.listFullBoards();
     }
-    const summaries = await request<BoardSummary[]>('GET', '/boards');
+    const summaries = await listServerBoards();
     return Promise.all(summaries.map((s) => request<Board>('GET', `/boards/${s.id}`)));
   },
 
@@ -209,6 +243,55 @@ export const api = {
       return;
     }
     return request('DELETE', `/boards/${boardId}/comments/${commentId}`);
+  },
+
+  /* ---------- Sharing with people (signed-in server mode only) ---------- */
+
+  getBoardAccess: async (boardId: string): Promise<BoardAccessInfo> => {
+    const info = await request<BoardAccessInfo>('GET', memberPath(boardId));
+    useSessionStore.getState().setRole(boardId, info.role);
+    return info;
+  },
+
+  addMember: (boardId: string, input: AddMemberInput): Promise<BoardAccessInfo> =>
+    request('POST', memberPath(boardId), input),
+
+  updateMember: (boardId: string, email: string, role: SheetRole): Promise<BoardAccessInfo> =>
+    request('PATCH', memberPath(boardId, email), { role }),
+
+  removeMember: (boardId: string, email: string): Promise<void> =>
+    request('DELETE', memberPath(boardId, email)),
+
+  transferOwnership: (boardId: string, email: string): Promise<BoardAccessInfo> =>
+    request('POST', `/boards/${encodeURIComponent(boardId)}/owner`, { email }),
+
+  getActivity: (boardId: string): Promise<BoardActivity[]> =>
+    request('GET', `/boards/${encodeURIComponent(boardId)}/activity`),
+
+  /** Server mode only: every node/edge change of one autosave in one request. */
+  saveChanges: (boardId: string, changes: SaveChangesInput): Promise<SaveChangesResult> =>
+    request('POST', `/boards/${encodeURIComponent(boardId)}/changes`, changes),
+
+  /** Copies sheets kept in this browser into the signed-in account (new ids, same content). */
+  uploadLocalBoards: async (): Promise<number> => {
+    const boards = await localDb.listFullBoards();
+    for (const board of boards) {
+      await request('POST', '/boards', {
+        name: board.name,
+        description: board.description,
+        tabColor: board.tabColor,
+        folder: board.folder,
+        freehandStrokes: board.freehandStrokes,
+        customNodeTypes: board.customNodeTypes,
+        customEdgeTypes: board.customEdgeTypes,
+        healthRules: board.healthRules,
+        stories: board.stories,
+        comments: board.comments,
+        nodes: board.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+        edges: board.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+      } satisfies CreateBoardInput);
+    }
+    return boards.length;
   },
 
   boardEventsUrl: (boardId: string): string => `/api/boards/${boardId}/events`,

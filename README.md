@@ -20,23 +20,15 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
   - Installable app with offline support (service worker generated at build time); in server mode, edits made offline are kept in the browser and synced on reconnect.
   - Undo history panel: a list of recent changes you can click to jump back (or forward) to.
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare (Workers + D1)
 
-FlowForge runs in the browser by default with no backend required:
+Signed-out visitors keep using browser storage (IndexedDB) with no backend. Signed-in users (email + password or Google) get cloud sheets in **Cloudflare D1** and can share them by email as *view*, *comment* or *edit*. The Worker in `apps/worker` serves `/api/*`, and everything else is the static web app.
 
-1. Push the repo to GitHub and create a new **Cloudflare Pages** project.
-2. Set the build configuration:
-   - **Build command**: `pnpm install && pnpm build:web`
-   - **Build output directory**: `apps/web/dist`
-   - **Node.js version** (`NODE_VERSION` env var): `24`
-3. SPA routing is already configured via `apps/web/public/_redirects` and `wrangler.toml`.
+1. Create the databases with `npx wrangler d1 create flowforge` (production) and `npx wrangler d1 create flowforge-preview` (pull requests), then paste each printed `database_id` into `wrangler.toml`.
+2. In the Cloudflare dashboard, add the secret `MAIL_SENDERS` and the text variable `GOOGLE_CLIENT_ID`.
+3. Set the build command to `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` and the deploy command to `pnpm cf:deploy`. This applies the SQL files in `db/migrations/` to the production database, then deploys. Pull requests deploy to a separate `flowforge-preview` Worker with its own database (`pnpm cf:deploy:preview`).
 
-Or deploy directly from the CLI:
-
-```powershell
-pnpm build:web
-npx wrangler pages deploy apps/web/dist --project-name flowforge
-```
+The full guide, covering every key name, value format and dashboard location, is in [CLOUDFLARE_DEPLOYMENT.md](./CLOUDFLARE_DEPLOYMENT.md).
 
 > To import any previously backed-up `.flowforge.json` boards from your local `temp/` folder, click **Export → Import (.flowforge.json / .excalidraw / .mmd)…** in the top bar.
 
@@ -143,6 +135,11 @@ Run all scripts from the repository root.
 | --------- | ------------------- | ----------------------------------------------------------------- |
 | `PORT`    | `4000`              | Port of the API server (and of the app after `pnpm build`)        |
 | `DB_PATH` | `./data/flowforge.db` | SQLite file. Relative paths are resolved from the repository root |
+| `GOOGLE_CLIENT_ID` | *(empty)* | Google OAuth Web client ID. Shows "Continue with Google" when set |
+| `MAIL_SENDERS` | *(empty)* | JSON list of Gmail senders for password-reset emails, for example `[{"email":"a@x.org","appPassword":"abcd efgh ijkl mnop","displayName":"FlowForge"}]` |
+| `APP_URL` | request origin | Base URL used in email links |
+| `ALLOW_ANONYMOUS_SHEETS` | `true` | Sheets without an owner work without signing in (the local default) |
+| `AUTH_ENABLED` | `true` | Set to `false` to hide sign-in |
 
 If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `apps/web/vite.config.ts`.
 
@@ -334,19 +331,15 @@ Optional request headers: `X-User-Name` (URI-encoded name used for `createdBy`) 
 ```
 flowforge/
 ├─ apps/
-│  ├─ server/                     Express + better-sqlite3 API
+│  ├─ server/                     Local Node host (Hono + better-sqlite3 file)
 │  │  └─ src/
 │  │     ├─ index.ts              Starts the server, seeds an empty database
-│  │     ├─ app.ts                Express app: routes, error handling, static web app
-│  │     ├─ config.ts             PORT / DB_PATH from .env
-│  │     ├─ db.ts                 Opens SQLite and creates tables
-│  │     ├─ repository.ts         All SQL for boards, roles and connections
-│  │     ├─ events.ts             Server-Sent Events hub (live updates)
-│  │     ├─ routes/boards.ts      /api/boards…
-│  │     ├─ routes/elements.ts    /api/…/nodes and /api/…/edges
-│  │     ├─ seed.ts               "Org Overview" board + "Revenue Loss Flow" story
+│  │     ├─ app.ts                Mounts the shared API + serves the static web app
+│  │     ├─ config.ts             Settings from .env
+│  │     ├─ sqliteDatabase.ts     better-sqlite3 adapter for SqlDatabase
 │  │     ├─ seedCli.ts            `pnpm seed`
-│  │     └─ __tests__/api.test.ts API tests (Supertest)
+│  │     └─ __tests__/            API, auth and mail tests (Supertest)
+│  ├─ worker/                     Cloudflare Worker host (D1 adapter, BoardRoom Durable Object)
 │  └─ web/                        React 18 + Vite + Tailwind + shadcn/ui
 │     └─ src/
 │        ├─ App.tsx               Layout, loading states, 2D/3D switch
@@ -365,7 +358,9 @@ flowforge/
 │        ├─ components/dialogs/   Name prompt, help, confirm/prompt dialogs
 │        ├─ components/ui/        shadcn/ui components
 │        └─ __tests__/            Store, sync and highlight tests
+├─ db/migrations/                Database schema as numbered SQL files (D1 and local SQLite; see db/README.md)
 ├─ packages/
+│  ├─ backend/                    Runtime- and database-neutral API: routes, repository, auth, mail, schema migrations
 │  └─ shared/                     zod schemas + TypeScript types + colour constants
 ├─ docs/screenshots/              Images used in this README
 ├─ .env.example                   PORT, DB_PATH

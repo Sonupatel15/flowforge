@@ -5,10 +5,15 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 
 import { DetailsPanel } from '@/components/details/DetailsPanel';
+import { AuthDialogs } from '@/components/dialogs/AuthDialogs';
 import { LazyDialogs } from '@/components/dialogs/LazyDialogs';
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
 import { GraphEditor2D } from '@/components/editor/GraphEditor2D';
 import { ComponentLibraryPanel } from '@/components/layout/ComponentLibraryPanel';
+import {
+  EmailConfirmationBanner,
+  ResendConfirmationButton,
+} from '@/components/layout/EmailConfirmationBanner';
 import { ExpiredShareScreen } from '@/components/layout/ExpiredShareScreen';
 import { FocusBanner } from '@/components/layout/FocusBanner';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
@@ -29,6 +34,7 @@ import { useResolvedTheme } from '@/hooks/useTheme';
 import { createBoard } from '@/lib/actions';
 import { isLocalStorageMode, setApiUserName } from '@/lib/api';
 import { useRoute } from '@/lib/router';
+import { useNeedsEmailConfirmation, useSessionStore } from '@/lib/session';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
@@ -70,6 +76,8 @@ export function App(): React.JSX.Element {
   const isPresenting = useUiStore((state) => state.presentation !== null);
   const zenMode = useUiStore((state) => state.zenMode);
   const userName = useUiStore((state) => state.userName);
+  const needsEmailConfirmation = useNeedsEmailConfirmation();
+  const signedInEmail = useSessionStore((state) => state.user?.email ?? null);
   const [namePromptOpen, setNamePromptOpen] = useState(
     () => !readOnly && !isLocalStorageMode() && !useUiStore.getState().userName,
   );
@@ -105,11 +113,30 @@ export function App(): React.JSX.Element {
       canvas = (
         <CenteredMessage>
           <AlertTriangle className="size-8 text-destructive" />
-          <h2 className="text-lg font-semibold">Could not load the board</h2>
+          <h2 className="text-lg font-semibold">
+            {session.errorStatus === 403 ? 'You cannot open this sheet yet' : 'Could not load the board'}
+          </h2>
           <p className="text-sm text-muted-foreground">{session.errorMessage}</p>
-          <Button onClick={session.retry}>
-            <RefreshCw /> Try again
-          </Button>
+          {session.errorStatus === 403 && needsEmailConfirmation && (
+            <p className="text-sm text-muted-foreground">
+              After confirming, come back to this link and press “Try again”.
+            </p>
+          )}
+          {session.errorStatus === 403 && !needsEmailConfirmation && signedInEmail && (
+            <p className="text-sm text-muted-foreground">
+              You are signed in as <strong>{signedInEmail}</strong>. Ask the sheet’s owner to share it
+              with this address.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-center gap-2">
+            {session.errorStatus === 403 && needsEmailConfirmation && <ResendConfirmationButton size="default" />}
+            <Button
+              variant={session.errorStatus === 403 && needsEmailConfirmation ? 'outline' : 'default'}
+              onClick={session.retry}
+            >
+              <RefreshCw /> Try again
+            </Button>
+          </div>
         </CenteredMessage>
       );
       break;
@@ -147,6 +174,7 @@ export function App(): React.JSX.Element {
     <TooltipProvider delayDuration={300}>
       <ReactFlowProvider>
         <div className="flex h-full flex-col bg-background">
+          {showChrome && <EmailConfirmationBanner />}
           <AnimatePresence initial={false}>
             {showChrome && (
               <motion.div
@@ -196,6 +224,7 @@ export function App(): React.JSX.Element {
         </div>
         <LazyDialogs readOnly={readOnly} />
         <NamePromptDialog open={namePromptOpen} onOpenChange={setNamePromptOpen} />
+        <AuthDialogs />
         <Toaster theme={theme} richColors closeButton position="bottom-right" />
       </ReactFlowProvider>
     </TooltipProvider>

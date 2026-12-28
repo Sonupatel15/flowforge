@@ -187,6 +187,18 @@ export interface LabelSize {
   height: number;
 }
 
+/** Text lines a connection's label badge shows (flow / value only when that option is on). */
+export function edgeLabelLines(
+  connection: { label: string; whatFlows: string; outcome: string },
+  showEdgeFlow: boolean,
+): string[] {
+  return [
+    connection.label,
+    showEdgeFlow ? connection.whatFlows : '',
+    showEdgeFlow ? connection.outcome : '',
+  ].filter((line) => line.trim().length > 0);
+}
+
 /** Rough on-screen size of a connection's label badge from its text lines. */
 export function estimateLabelSize(lines: string[]): LabelSize {
   const longest = lines.reduce((max, line) => Math.max(max, line.trim().length), 0);
@@ -207,6 +219,44 @@ function labelHitsBox(center: XYPosition, size: LabelSize, box: NodeBox): boolea
     center.y + halfH > box.y &&
     center.y - halfH < box.y + box.height
   );
+}
+
+/** Line (and arrowhead) kept visible on each side of a label before it moves beside the line. */
+export const MIN_VISIBLE_LINE = 24;
+
+/**
+ * When a connection is too short to show its label *and* the line with its arrowheads, the label
+ * moves just beside the line (perpendicular to it), so the direction can always be read.
+ * Returns the label centre unchanged when there is room, or when it already sits off the line.
+ */
+export function keepArrowVisibleBesideLabel(
+  label: XYPosition,
+  size: LabelSize,
+  from: XYPosition,
+  to: XYPosition,
+  clearance = MIN_VISIBLE_LINE,
+): XYPosition {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) {
+    return label;
+  }
+  const ux = dx / length;
+  const uy = dy / length;
+  const extentAlong = Math.abs(ux) * size.width + Math.abs(uy) * size.height;
+  if (length >= extentAlong + 2 * clearance) {
+    return label;
+  }
+  const nx = -uy;
+  const ny = ux;
+  const offset = (label.x - from.x) * nx + (label.y - from.y) * ny;
+  const halfAcross = Math.abs(nx) * (size.width / 2) + Math.abs(ny) * (size.height / 2) + LABEL_GAP;
+  if (Math.abs(offset) >= halfAcross) {
+    return label;
+  }
+  const shift = (offset < 0 ? -halfAcross : halfAcross) - offset;
+  return { x: label.x + nx * shift, y: label.y + ny * shift };
 }
 
 /** The point `fraction` of the way along a polyline, by length. */

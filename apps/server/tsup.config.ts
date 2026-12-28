@@ -8,6 +8,6 @@ export default defineConfig({
   outDir: 'dist',
   clean: true,
   sourcemap: true,
-  // Bundle the workspace package (it ships TypeScript source); keep real npm deps external.
-  noExternal: ['@flowforge/shared'],
+  // Bundle the workspace packages (they ship TypeScript source); keep real npm deps external.
+  noExternal: ['@flowforge/shared', '@flowforge/backend'],
 });

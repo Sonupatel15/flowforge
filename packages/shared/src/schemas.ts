@@ -348,6 +348,8 @@ export const BoardSummarySchema = z.object({
   folder: z.string().max(80).nullable().optional().default(null),
   nodeCount: z.number().int(),
   edgeCount: z.number().int(),
+  /** Signed-in server mode: the caller's access (own sheet, or shared with them). */
+  role: z.enum(['owner', 'edit', 'comment', 'view']).optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -444,6 +446,41 @@ export const UpdateBoardInputSchema = z
     comments: z.array(BoardCommentSchema),
   })
   .partial()
+  .strict();
+
+/** Previous values of the text fields an update changes, so concurrent edits can be merged. */
+const TextBaseSchema = z.record(z.string().max(100_000)).optional();
+
+const MAX_CHANGES_PER_SAVE = 2000;
+
+/**
+ * POST /api/boards/:id/changes: every node/edge change of one autosave, applied atomically.
+ * Applied in this order: create nodes, update nodes, delete edges, create edges, update edges,
+ * delete nodes (so edges never point at missing nodes).
+ */
+export const SaveChangesInputSchema = z
+  .object({
+    nodes: z
+      .object({
+        create: z.array(CreateNodeInputSchema.extend({ id: z.string().min(1).max(200) })).max(MAX_CHANGES_PER_SAVE),
+        update: z
+          .array(z.object({ id: z.string().min(1), patch: UpdateNodeInputSchema, base: TextBaseSchema }))
+          .max(MAX_CHANGES_PER_SAVE),
+        delete: z.array(z.string().min(1)).max(MAX_CHANGES_PER_SAVE),
+      })
+      .partial()
+      .default({}),
+    edges: z
+      .object({
+        create: z.array(CreateEdgeInputSchema.extend({ id: z.string().min(1).max(200) })).max(MAX_CHANGES_PER_SAVE),
+        update: z
+          .array(z.object({ id: z.string().min(1), patch: UpdateEdgeInputSchema, base: TextBaseSchema }))
+          .max(MAX_CHANGES_PER_SAVE),
+        delete: z.array(z.string().min(1)).max(MAX_CHANGES_PER_SAVE),
+      })
+      .partial()
+      .default({}),
+  })
   .strict();
 
 /** Shape of an exported board JSON file. */

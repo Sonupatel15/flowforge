@@ -1,6 +1,7 @@
 import { type PresenceMessage, PresenceMessageSchema } from '@flowforge/shared';
 
 import { api, isLocalStorageMode } from './api';
+import { openVisibleEventSource } from './visibleEventSource';
 
 /**
  * Carries live presence (cursors, viewports, follow mode) between people on one board.
@@ -58,21 +59,23 @@ function createTabsTransport(): PresenceTransport {
 /** Server mode: POST to the relay endpoint, receive named `presence` events on the board stream. */
 function createServerTransport(boardId: string): PresenceTransport {
   const listeners = new Set<(message: PresenceMessage) => void>();
-  const source = new EventSource(api.boardEventsUrl(boardId));
   let warned = false;
 
-  source.addEventListener('presence', (event: MessageEvent<string>) => {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(event.data);
-    } catch (error) {
-      console.warn('[flowforge] Ignored a malformed presence event.', error);
-      return;
-    }
-    const message = parseMessage(raw);
-    if (message) {
-      listeners.forEach((listener) => listener(message));
-    }
+  // Closed while the tab is hidden (cursors are live-only, nothing to catch up on when reopened).
+  const source = openVisibleEventSource(api.boardEventsUrl(boardId), (stream) => {
+    stream.addEventListener('presence', (event: MessageEvent<string>) => {
+      let raw: unknown;
+      try {
+        raw = JSON.parse(event.data);
+      } catch (error) {
+        console.warn('[flowforge] Ignored a malformed presence event.', error);
+        return;
+      }
+      const message = parseMessage(raw);
+      if (message) {
+        listeners.forEach((listener) => listener(message));
+      }
+    });
   });
 
   function send(message: PresenceMessage): void {

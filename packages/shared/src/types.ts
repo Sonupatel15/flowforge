@@ -30,6 +30,7 @@ import type {
   PresenceMessageSchema,
   PresencePeerSchema,
   RoleNodeSchema,
+  SaveChangesInputSchema,
   StorySchema,
   StoryStepSchema,
   StrokeStyleSchema,
@@ -86,6 +87,7 @@ export type CreateEdgeInput = z.infer<typeof CreateEdgeInputSchema>;
 export type UpdateEdgeInput = z.infer<typeof UpdateEdgeInputSchema>;
 export type CreateBoardInput = z.infer<typeof CreateBoardInputSchema>;
 export type UpdateBoardInput = z.infer<typeof UpdateBoardInputSchema>;
+export type SaveChangesInput = z.infer<typeof SaveChangesInputSchema>;
 export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 export type UpdateCommentInput = z.infer<typeof UpdateCommentInputSchema>;
 

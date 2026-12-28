@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { renderedSizeOf, revealNode } from '@/lib/actions';
 import { analyzeArchitecture, buildSequenceDiagram } from '@/lib/architectureLint';
@@ -61,8 +62,8 @@ export function ArchitectureLintDialog({ readOnly }: { readOnly: boolean }): Rea
             Architecture Health, SPOF Linter &amp; Sequence View
           </DialogTitle>
           <DialogDescription>
-            Automated checks for Single Points of Failure, direct client-to-DB links, cycles,
-            critical-path latency, and sequence diagram export.
+            Automated checks for Single Points of Failure, direct client-to-DB links, optional
+            circular dependencies (system design), critical-path latency, and sequence diagrams.
           </DialogDescription>
         </DialogHeader>
         <ArchitectureLintBody readOnly={readOnly} onClose={() => handleOpenChange(false)} />
@@ -86,9 +87,11 @@ function ArchitectureLintBody({
   const setLintFocusId = useViewAidsStore((state) => state.setLintFocusId);
   const [copiedSeq, setCopiedSeq] = useState(false);
 
+  const detectCycles = useViewAidsStore((state) => state.detectCycles);
+  const setDetectCycles = useViewAidsStore((state) => state.setDetectCycles);
   const report = useMemo(
-    () => analyzeArchitecture(nodes, edges, healthRules),
-    [nodes, edges, healthRules],
+    () => analyzeArchitecture(nodes, edges, healthRules, { detectCycles }),
+    [nodes, edges, healthRules, detectCycles],
   );
   const cost = useMemo(() => {
     return {
@@ -181,6 +184,22 @@ function ArchitectureLintBody({
           </div>
         )}
 
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border p-2.5 text-sm">
+          <span>
+            <span className="font-medium">Check circular dependencies</span>
+            <span className="block text-[11px] text-muted-foreground">
+              {report.systemComponentCount > 0
+                ? `System design only: looks for call loops between the ${report.systemComponentCount} service / data components. Org and workflow roles are ignored.`
+                : 'System design only: this sheet has no system-design components (org and workflow roles are never checked).'}
+            </span>
+          </span>
+          <Switch
+            checked={detectCycles}
+            onCheckedChange={setDetectCycles}
+            aria-label="Check circular dependencies between system-design components"
+          />
+        </label>
+
         {lintFocusId && focusName && (
           <div
             role="status"
@@ -205,7 +224,10 @@ function ArchitectureLintBody({
           {visibleFindings.length === 0 ? (
             <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               <CheckCircle2 className="size-5 shrink-0" />
-              <span>No SPOFs, circular dependencies, or architectural anti-patterns found!</span>
+              <span>
+                No SPOFs{detectCycles ? ', circular dependencies' : ''} or architectural
+                anti-patterns found!
+              </span>
             </div>
           ) : (
             visibleFindings.map((finding) => (

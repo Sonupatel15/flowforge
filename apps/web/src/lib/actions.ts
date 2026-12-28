@@ -13,6 +13,7 @@ import type {
 import { NODE_SHAPE_META } from '@flowforge/shared';
 import { toast } from 'sonner';
 
+import { edgeLabelLines, estimateLabelSize } from '@/components/editor/edgeGeometry';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
@@ -60,9 +61,11 @@ import {
   type LayoutDirection,
   type NodeSize,
   PACK_GAP,
+  packGapsForLabels,
   SPACING_FACTOR,
 } from './layout';
 import { buildMermaidExport, parseMermaidFlowchart } from './mermaidInterop';
+import { writeAndPrint } from './printWindow';
 import { buildBoardUrl, navigateHome, navigateToBoard } from './router';
 import { buildShareQuery, type ShareGrant } from './shareAccess';
 import { buildCompressedShareUrl } from './shareUrl';
@@ -445,6 +448,12 @@ function applyArrangement(positions: Record<string, Position>, scoped: boolean):
   }, LAYOUT_ANIMATION_MS);
 }
 
+/** On-screen size of a connection's label badge, or null when it shows no label. */
+function edgeLabelSize(edge: ConnectionEdge): NodeSize | null {
+  const lines = edgeLabelLines(edge, useUiStore.getState().showEdgeFlow);
+  return lines.length > 0 ? estimateLabelSize(lines) : null;
+}
+
 export function runAutoLayout(direction: LayoutDirection): void {
   const { nodes, edges, scoped } = arrangeScope();
   if (nodes.length === 0) {
@@ -461,6 +470,7 @@ export function runAutoLayout(direction: LayoutDirection): void {
     direction,
     sizes,
     spacing,
+    edgeLabelSize,
   );
   if (scoped) {
     // Lay the selection out where it already is instead of at the sheet origin.
@@ -514,13 +524,18 @@ export function runPackLayout(shape: PackShape): void {
     return pa.y - pb.y || pa.x - pb.x;
   });
   const aspectRatio = shape === 'square' ? 1 : canvasAspectRatio();
-  const gap = PACK_GAP * SPACING_FACTOR[useUiStore.getState().layoutSpacing];
+  const packEdges = blockEdges(edges, blocks);
+  const { columnGap, rowGap } = packGapsForLabels(
+    PACK_GAP * SPACING_FACTOR[useUiStore.getState().layoutSpacing],
+    packEdges.map(edgeLabelSize).filter((size): size is NodeSize => size !== null),
+  );
   const positions = computePackedPositions(
     ordered,
     aspectRatio,
     boundingOrigin(packable),
     sizes,
-    gap,
+    columnGap,
+    rowGap,
   );
   applyArrangement(expandBlockPositions(positions, blocks, allNodes), scoped);
 }
@@ -973,9 +988,7 @@ export async function exportBoardPdf(): Promise<void> {
     toast.info('Pop-up blocked — downloaded printable HTML instead (open and press Ctrl+P → Save as PDF).');
     return;
   }
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
+  writeAndPrint(printWindow, html);
 }
 
 export function exportBoardMarkdown(): void {
@@ -1198,9 +1211,7 @@ export async function exportAllSheetsPdf(): Promise<void> {
       toast.info('Downloaded multi-sheet printable HTML (open and press Ctrl+P → Save as PDF).');
       return;
     }
-    win.document.open();
-    win.document.write(html);
-    win.document.close();
+    writeAndPrint(win, html);
   } catch (error) {
     toast.error('Multi-sheet PDF export failed', { description: errorMessage(error) });
   }
