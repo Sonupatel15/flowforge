@@ -125,7 +125,11 @@ export function LintBadgesOverlay(): React.JSX.Element | null {
 
   return (
     <ViewportPortal>
-      <div className="pointer-events-none absolute left-0 top-0" style={{ zIndex: 1500 }}>
+      <div
+        className="pointer-events-none absolute left-0 top-0"
+        style={{ zIndex: 1500 }}
+        data-export-role="lint"
+      >
         {[...markers.nodes].map(([nodeId, marker]) => {
           const box = boxes.get(nodeId);
           if (!box || box.width === 0) {

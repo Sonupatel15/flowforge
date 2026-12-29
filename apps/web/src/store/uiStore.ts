@@ -11,6 +11,7 @@ import { create } from 'zustand';
 import type { FocusState } from '@/lib/highlight';
 import { readStoredUserName, writeStoredUserName } from '@/lib/identity';
 import { LAYOUT_SPACINGS, type LayoutSpacing } from '@/lib/layout';
+import type { CaptureScope, ExportTheme, ImageFormat } from '@/lib/viewCommands';
 
 export type ViewMode = '2d' | '3d';
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -24,10 +25,23 @@ export type InfraImportFormat =
   | 'structurizr'
   | 'plantuml';
 
+export const ARCHITECTURE_TABS = [
+  'model',
+  'perspectives',
+  'dependencies',
+  'decisions',
+  'drafts',
+  'code',
+  'styles',
+] as const;
+export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number];
+
 export interface PendingImport {
   /** Where the data came from, e.g. a file name or "Pasted JSON". */
   source: string;
   sheets: CreateBoardInput[];
+  /** Size of the source file, when known. */
+  bytes?: number;
 }
 
 export type CanvasTool = 'select' | 'pan' | 'connect' | 'laser' | 'pen' | 'highlighter' | 'eraser';
@@ -37,6 +51,46 @@ export function isDrawingCanvasTool(tool: CanvasTool): boolean {
 }
 
 export type CanvasBackground = 'dots' | 'lines' | 'none';
+/** Faint page outlines on the canvas, so a diagram can be fitted to a slide or printed page. */
+export type PageGuide = 'none' | 'slide' | 'a4' | 'letter';
+export const PAGE_GUIDES: readonly PageGuide[] = ['none', 'slide', 'a4', 'letter'];
+
+/** Last-used image export settings; Copy PNG and quick exports reuse them. */
+export interface ExportPrefs {
+  scope: CaptureScope;
+  format: ImageFormat;
+  scale: 1 | 2 | 3 | 4;
+  transparent: boolean;
+  padding: number;
+  showGrid: boolean;
+  showBadges: boolean;
+  theme: ExportTheme;
+  embedScene: boolean;
+}
+
+export const DEFAULT_EXPORT_PREFS: ExportPrefs = {
+  scope: 'diagram',
+  format: 'png',
+  scale: 3,
+  transparent: false,
+  padding: 48,
+  showGrid: false,
+  showBadges: false,
+  theme: 'current',
+  embedScene: true,
+};
+
+/** Visual style copied with Ctrl+Alt+C and applied with Ctrl+Alt+V. */
+export interface CopiedStyle {
+  color: string | null;
+  fillStyle: 'solid' | 'tinted' | 'outline';
+  strokeStyle: 'solid' | 'dashed' | 'dotted';
+  strokeWidth: number;
+  opacity: number;
+  fontFamily: 'sans' | 'hand' | 'script' | 'serif' | 'mono';
+  fontSize: 'sm' | 'md' | 'lg' | 'xl';
+  textAlign: 'left' | 'center' | 'right';
+}
 export type { EdgeRouting };
 
 export interface PresentationState {
@@ -58,6 +112,20 @@ const LINE_BRIDGES_KEY = 'flowforge:lineBridges';
 const COMMENTS_KEY = 'flowforge:showComments';
 const SKETCH_KEY = 'flowforge:sketchMode';
 const LIBRARY_KEY = 'flowforge:libraryOpen';
+const EXPORT_PREFS_KEY = 'flowforge:exportPrefs';
+const PAGE_GUIDE_KEY = 'flowforge:pageGuide';
+
+function readExportPrefs(): ExportPrefs {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(EXPORT_PREFS_KEY) ?? 'null');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return { ...DEFAULT_EXPORT_PREFS, ...(parsed as Partial<ExportPrefs>) };
+    }
+  } catch {
+    // Ignore unavailable storage or bad JSON.
+  }
+  return DEFAULT_EXPORT_PREFS;
+}
 
 function readStoredString<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
   try {
@@ -143,6 +211,24 @@ interface UiState {
   /** Parsed sheets waiting for confirmation in the import preview; nothing is created yet. */
   pendingImport: PendingImport | null;
   exportDialogOpen: boolean;
+  jsonExportOpen: boolean;
+  findReplaceOpen: boolean;
+  /** Architecture side panel (model, perspectives, dependencies, decisions, drafts, code, styles). */
+  architecturePanelOpen: boolean;
+  architectureTab: ArchitectureTab;
+  layersPanelOpen: boolean;
+  quickInsertOpen: boolean;
+  exportPrefs: ExportPrefs;
+  /** Connection whose label is being typed on the canvas. */
+  editingEdgeId: string | null;
+  /** Node whose title is being renamed inline (F2). */
+  renamingNodeId: string | null;
+  /** Keep the connect tool active after each connection (Excalidraw "tool lock"). */
+  toolLock: boolean;
+  pageGuide: PageGuide;
+  copiedStyle: CopiedStyle | null;
+  /** Sheets visited through drill-down links, outermost first (shown as a breadcrumb bar). */
+  breadcrumbs: Array<{ boardId: string; name: string }>;
   architectureLintOpen: boolean;
   versionHistoryOpen: boolean;
   infraImportOpen: boolean;
@@ -199,6 +285,22 @@ interface UiState {
   setJsonImportOpen: (open: boolean) => void;
   setPendingImport: (pending: PendingImport | null) => void;
   setExportDialogOpen: (open: boolean) => void;
+  setJsonExportOpen: (open: boolean) => void;
+  setFindReplaceOpen: (open: boolean) => void;
+  /** Opens the panel on `tab` (keeps the current tab when omitted); false closes it. */
+  openArchitecturePanel: (tab?: ArchitectureTab) => void;
+  setArchitecturePanelOpen: (open: boolean) => void;
+  setLayersPanelOpen: (open: boolean) => void;
+  setQuickInsertOpen: (open: boolean) => void;
+  setExportPrefs: (prefs: Partial<ExportPrefs>) => void;
+  setEditingEdgeId: (edgeId: string | null) => void;
+  setRenamingNodeId: (nodeId: string | null) => void;
+  setToolLock: (locked: boolean) => void;
+  setPageGuide: (guide: PageGuide) => void;
+  setCopiedStyle: (style: CopiedStyle | null) => void;
+  pushBreadcrumb: (crumb: { boardId: string; name: string }) => void;
+  /** Keeps the crumbs before `index` (going back to that crumb's sheet). */
+  truncateBreadcrumbs: (index: number) => void;
   setArchitectureLintOpen: (open: boolean) => void;
   setVersionHistoryOpen: (open: boolean) => void;
   setInfraImportOpen: (open: boolean) => void;
@@ -257,6 +359,19 @@ export const useUiStore = create<UiState>()((set, get) => ({
   jsonImportOpen: false,
   pendingImport: null,
   exportDialogOpen: false,
+  jsonExportOpen: false,
+  findReplaceOpen: false,
+  architecturePanelOpen: false,
+  architectureTab: 'model',
+  layersPanelOpen: false,
+  quickInsertOpen: false,
+  exportPrefs: readExportPrefs(),
+  editingEdgeId: null,
+  renamingNodeId: null,
+  toolLock: false,
+  pageGuide: readStoredString(PAGE_GUIDE_KEY, PAGE_GUIDES, 'none'),
+  copiedStyle: null,
+  breadcrumbs: [],
   architectureLintOpen: false,
   versionHistoryOpen: false,
   infraImportOpen: false,
@@ -329,6 +444,36 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setJsonImportOpen: (jsonImportOpen) => set({ jsonImportOpen }),
   setPendingImport: (pendingImport) => set({ pendingImport }),
   setExportDialogOpen: (exportDialogOpen) => set({ exportDialogOpen }),
+  setJsonExportOpen: (jsonExportOpen) => set({ jsonExportOpen }),
+  setFindReplaceOpen: (findReplaceOpen) => set({ findReplaceOpen }),
+  openArchitecturePanel: (tab) =>
+    // The outline sits in the same place on the left, so it closes.
+    set((state) => ({
+      architecturePanelOpen: true,
+      architectureTab: tab ?? state.architectureTab,
+      outlineOpen: false,
+    })),
+  setArchitecturePanelOpen: (architecturePanelOpen) => set({ architecturePanelOpen }),
+  setLayersPanelOpen: (layersPanelOpen) => set({ layersPanelOpen }),
+  setQuickInsertOpen: (quickInsertOpen) => set({ quickInsertOpen }),
+  setExportPrefs: (prefs) => {
+    const exportPrefs = { ...get().exportPrefs, ...prefs };
+    writeStorage(EXPORT_PREFS_KEY, JSON.stringify(exportPrefs));
+    set({ exportPrefs });
+  },
+  setEditingEdgeId: (editingEdgeId) => set({ editingEdgeId }),
+  setRenamingNodeId: (renamingNodeId) => set({ renamingNodeId }),
+  setToolLock: (toolLock) => set({ toolLock }),
+  setPageGuide: (pageGuide) => {
+    writeStorage(PAGE_GUIDE_KEY, pageGuide);
+    set({ pageGuide });
+  },
+  setCopiedStyle: (copiedStyle) => set({ copiedStyle }),
+  pushBreadcrumb: (crumb) =>
+    set((state) => ({
+      breadcrumbs: [...state.breadcrumbs.filter((item) => item.boardId !== crumb.boardId), crumb].slice(-8),
+    })),
+  truncateBreadcrumbs: (index) => set((state) => ({ breadcrumbs: state.breadcrumbs.slice(0, index) })),
   setArchitectureLintOpen: (architectureLintOpen) => set({ architectureLintOpen }),
   setVersionHistoryOpen: (versionHistoryOpen) => set({ versionHistoryOpen }),
   setInfraImportOpen: (infraImportOpen) => set({ infraImportOpen }),

@@ -1,13 +1,17 @@
-import { CATEGORY_META, NODE_SHAPE_META, resolveNodeColor } from '@flowforge/shared';
+import { CATEGORY_META, NODE_SHAPE_META, resolveNodeColor, type RoleNode } from '@flowforge/shared';
 import { Handle, type NodeProps, NodeResizer, Position } from '@xyflow/react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  ArrowUpRight,
   BarChart3,
   ChevronDown,
   ChevronRight,
+  Component,
+  Copy,
   Lock,
   MessageSquare,
+  Plus,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -22,7 +26,13 @@ import {
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
 import { useHiddenVoteEmoji } from '@/hooks/useVoting';
-import { fitSwimlanes, toggleMyReaction } from '@/lib/actions';
+import {
+  fitSwimlanes,
+  openLinkedBoard,
+  quickAddConnectedNode,
+  type QuickAddSide,
+  toggleMyReaction,
+} from '@/lib/actions';
 import { containerCostTotal, formatCost } from '@/lib/cost';
 import { describeReactors } from '@/lib/reactions';
 import { cn } from '@/lib/utils';
@@ -31,12 +41,37 @@ import { useUiStore } from '@/store/uiStore';
 
 import type { RoleFlowNode } from './flowTypes';
 
+/** Where each quick-add "+" sits, just outside the card edge. */
+const QUICK_ADD_BUTTONS: Array<{ side: QuickAddSide; label: string; className: string }> = [
+  { side: 'top', label: 'above', className: 'left-1/2 -top-8 -translate-x-1/2' },
+  { side: 'right', label: 'to the right', className: 'top-1/2 -right-8 -translate-y-1/2' },
+  { side: 'bottom', label: 'below', className: 'left-1/2 -bottom-8 -translate-x-1/2' },
+  { side: 'left', label: 'to the left', className: 'top-1/2 -left-8 -translate-y-1/2' },
+];
+
+/** Shapes that do not get quick-add buttons (containers and annotations). */
+const NO_QUICK_ADD = new Set(['frame', 'lane', 'text', 'image']);
+
 const HANDLE_POSITIONS: Array<{ id: string; position: Position }> = [
   { id: 'top', position: Position.Top },
   { id: 'right', position: Position.Right },
   { id: 'bottom', position: Position.Bottom },
   { id: 'left', position: Position.Left },
 ];
+
+/** Ids of nodes that another node mirrors (masterId), cached per nodes array. */
+let masterIdsCache: { nodes: RoleNode[]; ids: Set<string> } | null = null;
+
+function masterIdsOf(nodes: RoleNode[]): Set<string> {
+  if (masterIdsCache?.nodes !== nodes) {
+    const ids = new Set<string>();
+    for (const node of nodes) {
+      if (node.masterId) ids.add(node.masterId);
+    }
+    masterIdsCache = { nodes, ids };
+  }
+  return masterIdsCache.ids;
+}
 
 interface InlineTitleProps {
   nodeId: string;
@@ -48,12 +83,25 @@ function InlineTitle({ nodeId, title, readOnly }: InlineTitleProps): React.JSX.E
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const renameRequested = useUiStore((state) => state.renamingNodeId === nodeId);
 
   useEffect(() => {
     if (isEditing) {
       inputRef.current?.select();
     }
   }, [isEditing]);
+
+  // F2 on a selected node asks its title to start editing.
+  useEffect(() => {
+    if (!renameRequested) {
+      return;
+    }
+    useUiStore.getState().setRenamingNodeId(null);
+    if (!readOnly) {
+      setDraft(title);
+      setIsEditing(true);
+    }
+  }, [renameRequested, readOnly, title]);
 
   function startEditing(): void {
     if (readOnly) {
@@ -281,6 +329,8 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
         (comment) => comment.targetType === 'node' && comment.targetId === id && !comment.resolved,
       ).length,
   );
+  const isMaster = useGraphStore((state) => masterIdsOf(state.nodes).has(id));
+  const isInstance = Boolean(role.masterId);
   const [inOpen, setInOpen] = useState(false);
   const [outOpen, setOutOpen] = useState(false);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -351,10 +401,12 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       type="source"
       position={handle.position}
       className="flowforge-handle"
-      isConnectable={!readOnly}
+      isConnectable={!readOnly && !locked}
       title="Drag to another node to link, or drop on empty space to create & link"
     />
   ));
+
+  const showQuickAdd = Boolean(selected) && !readOnly && !locked && !NO_QUICK_ADD.has(shape);
 
   const badges = (
     <>
@@ -372,17 +424,67 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
           {failureState === 'slower' && 'Slower route'}
         </span>
       )}
+      {showQuickAdd &&
+        QUICK_ADD_BUTTONS.map((button) => (
+          <button
+            key={button.side}
+            type="button"
+            title={`Add a connected node ${button.label}`}
+            aria-label={`Add connected node ${button.side}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              quickAddConnectedNode(id, button.side);
+            }}
+            className={cn(
+              'flowforge-quick-add nodrag nopan absolute z-20 inline-flex size-6 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm hover:border-primary hover:text-primary',
+              button.className,
+            )}
+          >
+            <Plus className="size-3.5" aria-hidden />
+          </button>
+        ))}
+      {role.linkedBoardId && (
+        <button
+          type="button"
+          title="Open linked sheet"
+          aria-label="Open linked sheet"
+          onClick={(event) => {
+            event.stopPropagation();
+            void openLinkedBoard(role.linkedBoardId ?? '');
+          }}
+          className="flowforge-editor-only nodrag nopan absolute -bottom-2 -right-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-background text-primary shadow-sm hover:bg-primary hover:text-primary-foreground"
+        >
+          <ArrowUpRight className="size-3" aria-hidden />
+        </button>
+      )}
       {locked && (
         <span
-          className="absolute -left-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm"
+          className="flowforge-lock-badge absolute -left-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm"
           title="Locked (unlock in Details or right-click menu)"
         >
           <Lock className="size-2.5" aria-hidden />
         </span>
       )}
+      {(isMaster || isInstance) && (
+        <span
+          className="flowforge-editor-only absolute -bottom-2 -left-2 z-10 inline-flex items-center gap-0.5 rounded-full border bg-background px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-700 shadow-sm dark:text-violet-300"
+          title={
+            isInstance
+              ? 'Instance of a master component: editing the master updates it'
+              : 'Master component: other nodes mirror it'
+          }
+        >
+          {isInstance ? (
+            <Copy className="size-2.5" aria-hidden />
+          ) : (
+            <Component className="size-2.5" aria-hidden />
+          )}
+          {isInstance ? 'Instance' : 'Master'}
+        </span>
+      )}
       {showComments && openCommentCount > 0 && (
         <span
-          className="absolute -right-2 -top-2 z-10 inline-flex items-center gap-0.5 rounded-full border bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground shadow"
+          className="flowforge-comment-badge absolute -right-2 -top-2 z-10 inline-flex items-center gap-0.5 rounded-full border bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground shadow"
           title={`${openCommentCount} open reviewer comment${openCommentCount === 1 ? '' : 's'}`}
         >
           <MessageSquare className="size-2.5" aria-hidden />
@@ -393,6 +495,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   );
 
   const commonRing = cn(
+    locked && 'flowforge-node-locked',
     selected && 'shadow-lg ring-2 ring-primary',
     isConnectSource && 'shadow-lg ring-2 ring-emerald-500 ring-offset-2 ring-offset-background',
     dimmed && 'opacity-20',
@@ -503,7 +606,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
             className="pointer-events-none size-full object-contain"
           />
         ) : (
-          <div className="flex size-full items-center justify-center p-4 text-xs text-muted-foreground">
+          <div className="flowforge-editor-only flex size-full items-center justify-center p-4 text-xs text-muted-foreground">
             Paste (Ctrl+V) or drop an image
           </div>
         )}
@@ -618,7 +721,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
               const nextCols = [...cols, { name: `col_${cols.length + 1}`, type: 'varchar', pk: false, fk: false }];
               useGraphStore.getState().updateNode(id, { tableColumns: nextCols });
             }}
-            className="nodrag nopan w-full border-t py-1 text-center text-[10px] font-semibold text-primary hover:bg-muted/60"
+            className="flowforge-editor-only nodrag nopan w-full border-t py-1 text-center text-[10px] font-semibold text-primary hover:bg-muted/60"
           >
             + Add column
           </button>
@@ -752,7 +855,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
             <InlineTitle nodeId={id} title={role.title} readOnly={readOnly || locked} />
           </div>
           {!readOnly && !locked && (
-            <div className="nodrag nopan flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+            <div className="flowforge-editor-only nodrag nopan flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
               {STICKY_COLORS.map((hex) => (
                 <button
                   key={hex}
@@ -790,7 +893,7 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
         <div className="nodrag nopan mt-1.5 flex items-center justify-between gap-1 border-t pt-1 text-[10px] text-muted-foreground" style={{ borderColor: `${color}33` }}>
           <span className="truncate italic">{role.createdBy ? `— ${role.createdBy}` : 'Sticky Note'}</span>
           {!readOnly && !locked && (
-            <div className="flex items-center gap-1">
+            <div className="flowforge-editor-only flex items-center gap-1">
               <button
                 type="button"
                 title="Add bullet point"
@@ -1097,7 +1200,14 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
                 {descriptionPreview}
               </p>
             ) : (
-              <p className="mt-0.5 text-xs italic text-muted-foreground">No description yet</p>
+              <p
+                className={cn(
+                  'flowforge-editor-only mt-0.5 text-xs italic text-muted-foreground',
+                  !selected && 'invisible',
+                )}
+              >
+                No description yet
+              </p>
             )}
           </div>
         </div>

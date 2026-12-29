@@ -206,6 +206,40 @@ export const FreehandStrokeSchema = z.object({
   points: z.array(z.tuple([z.number().finite(), z.number().finite()])).min(2).max(5000),
 });
 
+/** A saved view of a sheet: items with these tags/categories are highlighted or the rest hidden. */
+export const PERSPECTIVE_MODES = ['highlight', 'filter'] as const;
+export const PerspectiveSchema = z.object({
+  id: z.string().min(1).max(80),
+  name: shortText.min(1),
+  tags: z.array(z.string().trim().min(1).max(MAX_SHORT_TEXT)).max(50),
+  categories: z.array(NodeCategorySchema).max(30).optional().default([]),
+  mode: z.enum(PERSPECTIVE_MODES).optional().default('highlight'),
+});
+
+/** Architecture decision record (ADR) linked to the elements it is about. */
+export const DECISION_STATUSES = ['proposed', 'accepted', 'superseded', 'deprecated', 'rejected'] as const;
+export const DecisionRecordSchema = z.object({
+  id: z.string().min(1).max(80),
+  number: z.number().int().min(1).max(100_000),
+  title: shortText.min(1),
+  status: z.enum(DECISION_STATUSES),
+  date: z.string().max(40),
+  context: longText.optional().default(''),
+  decision: longText.optional().default(''),
+  consequences: longText.optional().default(''),
+  elementIds: z.array(z.string().min(1).max(80)).max(200).optional().default([]),
+});
+
+/** Style applied to every node carrying `tag` (a theme as data, editable as JSON). */
+export const TagStyleSchema = z.object({
+  tag: z.string().trim().min(1).max(MAX_SHORT_TEXT),
+  color: HexColorSchema.nullable().optional(),
+  shape: NodeShapeSchema.optional(),
+  icon: z.string().max(200).optional(),
+  fillStyle: FillStyleSchema.optional(),
+  strokeStyle: StrokeStyleSchema.optional(),
+});
+
 export const RoleNodeSchema = z.object({
   id: z.string().min(1),
   boardId: z.string().min(1),
@@ -244,6 +278,14 @@ export const RoleNodeSchema = z.object({
     .optional(),
   sysMeta: SystemMetaSchema.nullable().optional().default(null),
   customType: typeId.nullable().optional(),
+  /** Another sheet this node drills down into (C4-style "zoom in"); null/absent = no link. */
+  linkedBoardId: z.string().max(200).nullable().optional(),
+  /** Shared model element: nodes on different sheets with the same modelId are one element. */
+  modelId: z.string().max(80).nullable().optional(),
+  /** Hidden from the canvas (Layers panel); still part of the sheet and its exports' data. */
+  hidden: z.boolean().optional(),
+  /** Master (reusable linked component) this node mirrors; editing the master updates it. */
+  masterId: z.string().max(80).nullable().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
 });
@@ -272,14 +314,23 @@ export const ConnectionEdgeSchema = z.object({
   /** Hand-placed bend points a Smart line must pass through, in order. */
   waypoints: z.array(PositionSchema).max(MAX_EDGE_WAYPOINTS).nullable().optional(),
   customType: typeId.nullable().optional(),
+  /** Node (id) the flow passes through on its way, e.g. a gateway or queue. */
+  via: z.string().max(200).nullable().optional(),
+  /** A locked connection cannot be edited, re-routed or deleted until unlocked. */
+  locked: z.boolean().optional(),
   createdBy: z.string().max(80),
   updatedAt: z.string(),
 });
 
+export const COMMENT_TARGET_TYPES = ['board', 'node', 'edge', 'canvas'] as const;
+
 export const BoardCommentSchema = z.object({
   id: z.string().min(1),
-  targetType: z.enum(['board', 'node', 'edge']),
+  targetType: z.enum(COMMENT_TARGET_TYPES),
   targetId: z.string().nullable(),
+  /** Canvas position of a comment pinned to the canvas (targetType 'canvas'). */
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
   author: z.string().trim().max(80),
   text: z.string().trim().min(1, 'Comment cannot be empty').max(2000),
   resolved: z.boolean().default(false),
@@ -287,8 +338,10 @@ export const BoardCommentSchema = z.object({
 });
 
 export const CreateCommentInputSchema = z.object({
-  targetType: z.enum(['board', 'node', 'edge']).default('board'),
+  targetType: z.enum(COMMENT_TARGET_TYPES).default('board'),
   targetId: z.string().nullable().default(null),
+  x: z.number().finite().optional(),
+  y: z.number().finite().optional(),
   author: z.string().trim().max(80).default('Reviewer'),
   text: z.string().trim().min(1, 'Comment cannot be empty').max(2000),
 });
@@ -346,6 +399,9 @@ export const BoardSummarySchema = z.object({
   description: z.string(),
   tabColor: HexColorSchema.nullable().optional().default(null),
   folder: z.string().max(80).nullable().optional().default(null),
+  /** Sheet-level edit lock: the canvas is view-only until someone unlocks it. */
+  locked: z.boolean().optional(),
+  draftOf: z.string().max(200).nullable().optional(),
   nodeCount: z.number().int(),
   edgeCount: z.number().int(),
   /** Signed-in server mode: the caller's access (own sheet, or shared with them). */
@@ -360,11 +416,18 @@ export const BoardSchema = z.object({
   description: z.string().max(2000),
   tabColor: HexColorSchema.nullable().optional().default(null),
   folder: z.string().max(80).nullable().optional().default(null),
+  /** Sheet-level edit lock: the canvas is view-only until someone unlocks it. */
+  locked: z.boolean().optional(),
   freehandStrokes: z.array(FreehandStrokeSchema).max(2000).optional().default([]),
   versions: z.array(BoardVersionSchema).max(50).optional().default([]),
   customNodeTypes: z.array(CustomNodeTypeSchema).max(100).optional(),
   customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100).optional(),
   healthRules: z.array(HealthRuleSchema).max(100).optional(),
+  perspectives: z.array(PerspectiveSchema).max(50).optional(),
+  decisions: z.array(DecisionRecordSchema).max(500).optional(),
+  tagStyles: z.array(TagStyleSchema).max(200).optional(),
+  /** Draft (future-state branch) of another sheet; compare and merge back from the draft. */
+  draftOf: z.string().max(200).nullable().optional(),
   votingSession: VotingSessionSchema.nullable().optional(),
   stories: z.array(StorySchema),
   comments: z.array(BoardCommentSchema).default([]),
@@ -416,18 +479,31 @@ const ImportNodeSchema = CreateNodeInputSchema.extend({ id: z.string().min(1) })
 const ImportEdgeSchema = CreateEdgeInputSchema.extend({ id: z.string().min(1).optional() });
 
 export const CreateBoardInputSchema = z.object({
+  /** Original sheet id in an exported workbook; only used to re-wire drill-down links on import. */
+  id: z.string().max(200).optional(),
   name: shortText.min(1, 'Board name is required'),
   description: z.string().max(2000).optional(),
   tabColor: HexColorSchema.nullable().optional(),
   folder: z.string().max(80).nullable().optional(),
+  locked: z.boolean().optional(),
   freehandStrokes: z.array(FreehandStrokeSchema).max(2000).optional(),
   customNodeTypes: z.array(CustomNodeTypeSchema).max(100).optional(),
   customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100).optional(),
   healthRules: z.array(HealthRuleSchema).max(100).optional(),
+  perspectives: z.array(PerspectiveSchema).max(50).optional(),
+  decisions: z.array(DecisionRecordSchema).max(500).optional(),
+  tagStyles: z.array(TagStyleSchema).max(200).optional(),
+  /** Draft (future-state branch) of another sheet; compare and merge back from the draft. */
+  draftOf: z.string().max(200).nullable().optional(),
   stories: z.array(StorySchema).optional(),
   comments: z.array(BoardCommentSchema).optional(),
   nodes: z.array(ImportNodeSchema).max(2000).optional(),
   edges: z.array(ImportEdgeSchema).max(5000).optional(),
+  /**
+   * Importer hint: arrange the nodes with the built-in layered layout (top-down / left-right)
+   * instead of trusting `position`, e.g. for AI-generated files without coordinates.
+   */
+  autoLayout: z.enum(['TB', 'LR']).optional(),
 });
 
 export const UpdateBoardInputSchema = z
@@ -436,11 +512,16 @@ export const UpdateBoardInputSchema = z
     description: z.string().max(2000),
     tabColor: HexColorSchema.nullable(),
     folder: z.string().max(80).nullable(),
+    locked: z.boolean(),
     freehandStrokes: z.array(FreehandStrokeSchema).max(2000),
     versions: z.array(BoardVersionSchema).max(50),
     customNodeTypes: z.array(CustomNodeTypeSchema).max(100),
     customEdgeTypes: z.array(CustomEdgeTypeSchema).max(100),
     healthRules: z.array(HealthRuleSchema).max(100),
+    perspectives: z.array(PerspectiveSchema).max(50),
+    decisions: z.array(DecisionRecordSchema).max(500),
+    tagStyles: z.array(TagStyleSchema).max(200),
+    draftOf: z.string().max(200).nullable(),
     votingSession: VotingSessionSchema.nullable(),
     stories: z.array(StorySchema),
     comments: z.array(BoardCommentSchema),

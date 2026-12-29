@@ -281,6 +281,7 @@ export const api = {
         description: board.description,
         tabColor: board.tabColor,
         folder: board.folder,
+        locked: board.locked,
         freehandStrokes: board.freehandStrokes,
         customNodeTypes: board.customNodeTypes,
         customEdgeTypes: board.customEdgeTypes,

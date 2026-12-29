@@ -10,10 +10,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { confirmPendingImport } from '@/lib/actions';
+import { Switch } from '@/components/ui/switch';
+import { type ConfirmImportOptions, confirmPendingImport } from '@/lib/actions';
 import { api } from '@/lib/api';
-import { hasDanglingReferences, summarizeImport } from '@/lib/boardFile';
+import { formatBytes, hasDanglingReferences, summarizeImport } from '@/lib/boardFile';
+import {
+  type ImportLayoutChoice,
+  measureImportGeometry,
+  suggestedImportLayout,
+} from '@/lib/importLayout';
+import { cn } from '@/lib/utils';
+import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
+
+const LAYOUT_CHOICES: Array<{ value: ImportLayoutChoice; label: string }> = [
+  { value: 'keep', label: 'Keep positions' },
+  { value: 'TB', label: 'Auto-layout ↓' },
+  { value: 'LR', label: 'Auto-layout →' },
+];
 
 /**
  * Shows what an import will create — sheets, counts, and every connection / story step /
@@ -24,6 +38,10 @@ export function ImportPreviewDialog(): React.JSX.Element {
   const setPending = useUiStore((state) => state.setPendingImport);
   const [existingNames, setExistingNames] = useState<string[]>([]);
   const [importing, setImporting] = useState(false);
+  const [layout, setLayout] = useState<ImportLayoutChoice>('keep');
+  const [fitContainers, setFitContainers] = useState(true);
+  const [mode, setMode] = useState<ConfirmImportOptions['mode']>('new');
+  const hasOpenSheet = useGraphStore((state) => state.boardId !== null && !state.boardLocked);
 
   useEffect(() => {
     if (!pending) return;
@@ -39,6 +57,21 @@ export function ImportPreviewDialog(): React.JSX.Element {
     return () => {
       cancelled = true;
     };
+  }, [pending]);
+
+  const geometries = useMemo(
+    () => (pending ? pending.sheets.map((sheet) => measureImportGeometry(sheet)) : []),
+    [pending],
+  );
+
+  // Suggest a layout when the file has no usable positions (all at 0,0 or heavily overlapping).
+  useEffect(() => {
+    if (!pending) return;
+    setLayout(
+      pending.sheets.map((sheet) => suggestedImportLayout(sheet)).find((choice) => choice !== 'keep') ??
+        'keep',
+    );
+    setMode('new');
   }, [pending]);
 
   const summaries = useMemo(
@@ -57,7 +90,7 @@ export function ImportPreviewDialog(): React.JSX.Element {
   async function handleConfirm(): Promise<void> {
     setImporting(true);
     try {
-      await confirmPendingImport();
+      await confirmPendingImport({ layout, fitContainers, mode });
     } finally {
       setImporting(false);
     }
@@ -72,8 +105,9 @@ export function ImportPreviewDialog(): React.JSX.Element {
             Import Preview
           </DialogTitle>
           <DialogDescription>
-            From <strong>{pending?.source}</strong>. Nothing has been created yet — review the
-            sheets below, then import or cancel.
+            From <strong>{pending?.source}</strong>
+            {pending?.bytes !== undefined && ` (${formatBytes(pending.bytes)})`}. Nothing has been
+            created yet — review the sheets below, then import or cancel.
           </DialogDescription>
         </DialogHeader>
 
@@ -111,6 +145,11 @@ export function ImportPreviewDialog(): React.JSX.Element {
                   )}
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                  {geometries[index] && geometries[index].width > 0 && (
+                    <span>
+                      Canvas {Math.round(geometries[index].width)} × {Math.round(geometries[index].height)}
+                    </span>
+                  )}
                   <span>{summary.nodes} nodes</span>
                   <span>{summary.edges} connections</span>
                   <span>{summary.stories} stories</span>
@@ -118,6 +157,16 @@ export function ImportPreviewDialog(): React.JSX.Element {
                   {summary.customTypes > 0 && <span>{summary.customTypes} custom types</span>}
                   {summary.healthRules > 0 && <span>{summary.healthRules} health rules</span>}
                 </div>
+                {geometries[index] &&
+                  (geometries[index].overlaps > 0 || geometries[index].missingPositions > 0) && (
+                    <p className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      {geometries[index].missingPositions > 0 &&
+                        `${geometries[index].missingPositions} node(s) have no position. `}
+                      {geometries[index].overlaps > 0 &&
+                        `${geometries[index].overlaps} overlapping pair(s) of cards. `}
+                      Auto-layout below will arrange them.
+                    </p>
+                  )}
                 {hasDanglingReferences(summary.report) && (
                   <ul className="mt-2 space-y-0.5 rounded-md bg-amber-500/5 p-2 text-[11px] leading-snug text-amber-800 dark:text-amber-200">
                     {summary.report.droppedEdges.map((item) => (
@@ -136,6 +185,44 @@ export function ImportPreviewDialog(): React.JSX.Element {
           </ul>
         </div>
 
+        <div className="space-y-2 rounded-lg border bg-muted/20 p-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-medium">Layout</span>
+            <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5" role="radiogroup" aria-label="Layout">
+              {LAYOUT_CHOICES.map((choice) => (
+                <button
+                  key={choice.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={layout === choice.value}
+                  onClick={() => setLayout(choice.value)}
+                  className={cn(
+                    'rounded px-2 py-0.5 font-semibold transition-colors',
+                    layout === choice.value
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center justify-between gap-2">
+            <span>Grow frames and swimlanes to fit their contents</span>
+            <Switch checked={fitContainers} onCheckedChange={setFitContainers} />
+          </label>
+          {summaries.length === 1 && hasOpenSheet && (
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span>Add into the open sheet instead of creating a new sheet</span>
+              <Switch
+                checked={mode === 'merge'}
+                onCheckedChange={(checked) => setMode(checked ? 'merge' : 'new')}
+              />
+            </label>
+          )}
+        </div>
+
         <DialogFooter>
           <Button variant="outline" onClick={() => setPending(null)} disabled={importing}>
             Cancel
@@ -144,9 +231,11 @@ export function ImportPreviewDialog(): React.JSX.Element {
             onClick={() => void handleConfirm()}
             disabled={importing || summaries.length === 0}
           >
-            {importing
-              ? 'Importing…'
-              : `Import ${summaries.length} sheet${summaries.length === 1 ? '' : 's'}`}
+            {importing && 'Importing…'}
+            {!importing && mode === 'merge' && 'Add to this sheet'}
+            {!importing &&
+              mode === 'new' &&
+              `Import ${summaries.length} sheet${summaries.length === 1 ? '' : 's'}`}
           </Button>
         </DialogFooter>
       </DialogContent>

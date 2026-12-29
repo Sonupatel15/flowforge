@@ -11,7 +11,16 @@ import {
   type EdgeType,
   resolveEdgeColor,
 } from '@flowforge/shared';
-import { ArrowLeftRight, ArrowRight, Plus, Repeat, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Lock,
+  Plus,
+  Repeat,
+  RotateCcw,
+  Trash2,
+  Unlock,
+} from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
@@ -133,12 +142,21 @@ function AnchorPicker({
   );
 }
 
-export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.JSX.Element {
+export function EdgeDetails({ connection, readOnly: viewOnly }: EdgeDetailsProps): React.JSX.Element {
+  // A locked connection keeps its content; only the lock itself can be changed.
+  const locked = Boolean(connection.locked);
+  const readOnly = viewOnly || locked;
   const nodes = useGraphStore((state) => state.nodes);
   const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   const source = nodes.find((node) => node.id === connection.source);
   const target = nodes.find((node) => node.id === connection.target);
   const color = resolveEdgeColor(connection.type, connection.color);
+  const viaId = connection.via ?? '';
+  const viaMissing = viaId !== '' && !nodes.some((node) => node.id === viaId);
+  const viaOptions = nodes
+    .filter((node) => node.id !== connection.source && node.id !== connection.target)
+    .map((node) => ({ id: node.id, title: node.title.trim() || 'Untitled' }))
+    .sort((a, b) => a.title.localeCompare(b.title));
 
   function update(patch: Partial<ConnectionEdge>, field?: string): void {
     const historyKey = field ? `edge:${connection.id}:${field}` : undefined;
@@ -155,6 +173,22 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
 
   return (
     <div className="space-y-4">
+      {locked && !viewOnly && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Lock className="size-3.5" aria-hidden /> This connection is locked
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7"
+            onClick={() => update({ locked: false })}
+          >
+            <Unlock className="size-3.5" /> Unlock
+          </Button>
+        </div>
+      )}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
           <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
@@ -167,6 +201,20 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
             className="h-9 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input"
             onChange={(event) => update({ label: event.target.value }, 'label')}
           />
+          {!viewOnly && (
+            <Tooltip content={locked ? 'Unlock' : 'Lock (no editing, re-routing or deleting)'}>
+              <Button
+                type="button"
+                variant={locked ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                onClick={() => update({ locked: !locked })}
+                aria-label={locked ? 'Unlock connection' : 'Lock connection'}
+                aria-pressed={locked}
+              >
+                {locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+              </Button>
+            </Tooltip>
+          )}
           {!readOnly && (
             <Tooltip content="Delete connection (Del)">
               <Button
@@ -347,6 +395,27 @@ export function EdgeDetails({ connection, readOnly }: EdgeDetailsProps): React.J
               placeholder="e.g. Gives Product Management real field evidence before prioritizing."
               onChange={(event) => update({ outcome: event.target.value }, 'outcome')}
             />
+          </Field>
+          <Field
+            id="edge-via"
+            label="Via"
+            hint="A card this flow passes through on its way, e.g. a gateway or a queue (shown under the label)."
+          >
+            <NativeSelect
+              id="edge-via"
+              value={viaId}
+              disabled={readOnly}
+              className="h-8 text-xs"
+              onChange={(event) => update({ via: event.target.value || null })}
+            >
+              <option value="">None</option>
+              {viaMissing && <option value={viaId}>Missing card (deleted)</option>}
+              {viaOptions.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.title}
+                </option>
+              ))}
+            </NativeSelect>
           </Field>
           <Field id="edge-color" label="Line colour">
             <EdgeColorPicker

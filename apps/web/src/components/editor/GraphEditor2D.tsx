@@ -12,54 +12,16 @@ import {
   Controls,
   type EdgeChange,
   type EdgeTypes,
-  getViewportForBounds,
   MarkerType,
   MiniMap,
   type NodeChange,
   type NodeTypes,
   type OnConnectEnd,
-  type OnNodeDrag,
   ReactFlow,
   useReactFlow,
-  useViewport,
+  type XYPosition,
 } from '@xyflow/react';
-import type { toPng } from 'html-to-image';
-import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndHorizontal,
-  AlignEndVertical,
-  AlignHorizontalSpaceAround,
-  AlignStartHorizontal,
-  AlignStartVertical,
-  AlignVerticalSpaceAround,
-  ArrowDownWideNarrow,
-  ArrowRightLeft,
-  BringToFront,
-  ClipboardPaste,
-  Copy,
-  Crosshair,
-  Grid2x2Check,
-  Link2,
-  ListChecks,
-  Lock,
-  Maximize,
-  Plus,
-  Radar,
-  RectangleHorizontal,
-  Scaling,
-  Scissors,
-  SendToBack,
-  ServerCrash,
-  SlidersHorizontal,
-  Spline,
-  Square as SquareIcon,
-  StretchHorizontal,
-  StretchVertical,
-  Trash2,
-  Unlock,
-  X,
-} from 'lucide-react';
+import { Link2, X } from 'lucide-react';
 import {
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
@@ -72,75 +34,66 @@ import {
 import { toast } from 'sonner';
 
 import { STENCIL_DRAG_MIME } from '@/components/layout/ComponentLibraryPanel';
+import { ImpliedConnectionsOverlay } from '@/components/model/ImpliedConnectionsOverlay';
 import { Button } from '@/components/ui/button';
-import { Tooltip } from '@/components/ui/tooltip';
 import { useFailureImpact, useHighlight, useVisibleGraph } from '@/hooks/useDerivedGraph';
+import { useSheetAccess } from '@/hooks/useSheetAccess';
 import type { ResolvedTheme } from '@/hooks/useTheme';
-import { handleToolbarKeyDown } from '@/lib/a11y';
 import {
   addImageNodeFromFile,
   addNode,
   addStencilNode,
-  alignSelection,
-  copySelection,
-  cutSelection,
-  deleteSelection,
-  distributeSelection,
-  duplicateSelection,
-  fitSwimlanes,
-  makeSameSize,
-  pasteSelection,
-  renderedSizeOf,
-  runAutoLayout,
-  runPackLayout,
-  runTidyUp,
+  DIAGRAM_FILE_PATTERN,
+  importBoardFile,
+  importSceneFromImage,
+  mayContainScene,
 } from '@/lib/actions';
-import { carriedNodeIds } from '@/lib/containers';
 import { edgeTypeLabel } from '@/lib/customTypes';
-import { downloadDataUrl } from '@/lib/download';
 import { isEdgeDimmed, isNodeDimmed } from '@/lib/highlight';
-import { DEFAULT_NODE_SIZE, type NodeSize } from '@/lib/layout';
+import { DEFAULT_NODE_SIZE } from '@/lib/layout';
+import { applyPerspectiveFilter } from '@/lib/model/perspectives';
 import { SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
-import { cn, defaultZIndexForShape, modKeyLabel, slugify } from '@/lib/utils';
-import { type PngExportOptions, registerViewCommands } from '@/lib/viewCommands';
+import { cn, defaultZIndexForShape } from '@/lib/utils';
+import { useCanvasPrefsStore, wheelModeFlowProps } from '@/store/canvasPrefsStore';
 import { useGraphStore } from '@/store/graphStore';
+import { usePerspectiveVisibility } from '@/store/modelViewStore';
 import { isDrawingCanvasTool, useUiStore } from '@/store/uiStore';
 import { useEdgeColorResolver } from '@/store/viewAidsStore';
 
-import { AlignmentGuides, type GuideLines } from './AlignmentGuides';
-import { CanvasContextMenu, type ContextMenuItem } from './CanvasContextMenu';
+import { AlignmentGuides } from './AlignmentGuides';
+import { CanvasCommentPins } from './CanvasCommentPins';
+import { CanvasContextMenu } from './CanvasContextMenu';
 import { CANVAS_MAX_ZOOM, CANVAS_MIN_ZOOM } from './canvasZoom';
 import { CollaborationLayer } from './CollaborationLayer';
 import { ConnectionEdgeLine } from './ConnectionEdgeLine';
+import { buildContextMenuItems, type ContextMenuTarget } from './editorContextMenus';
 import { FloatingConnectionToolbar } from './FloatingConnectionToolbar';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import type { ConnectionFlowEdge, RoleFlowNode } from './flowTypes';
 import { FreehandCanvasOverlay } from './FreehandCanvasOverlay';
 import { LaserPointerOverlay } from './LaserPointerOverlay';
 import { LintBadgesOverlay } from './LintBadgesOverlay';
+import { NodeQuickPreview } from './NodeQuickPreview';
+import { PageGuidesOverlay } from './PageGuidesOverlay';
 import { RoleNodeCard } from './RoleNodeCard';
+import { SelectionAlignToolbar } from './SelectionAlignToolbar';
+import { SpacingHandles } from './SpacingHandles';
+import { SNAP_GRID, useCanvasViewCommands, useRememberedViewport } from './useCanvasViewCommands';
+import { useNodeDragHandlers } from './useNodeDragHandlers';
 import { VersionComparePanel, VersionDiffOverlay } from './VersionDiffOverlay';
+import { ZoomPill } from './ZoomPill';
 
 const nodeTypes: NodeTypes = { role: RoleNodeCard };
 const edgeTypes: EdgeTypes = { connection: ConnectionEdgeLine };
 
-const SNAP_GRID: [number, number] = [16, 16];
-const NEW_NODE_JITTER = 60;
-const PRESENTATION_CAPTION_HEIGHT = 260;
-const FOCUS_MIN_ZOOM = 0.3;
-const FOCUS_MAX_ZOOM = 1.3;
-/** Distance (screen px) within which a dragged node's edge or centre lines up with another node. */
-const ALIGN_THRESHOLD_PX = 6;
-const NO_GUIDES: GuideLines = { x: null, y: null };
-
-type ContextMenuTarget =
-  | { kind: 'pane'; x: number; y: number }
-  | { kind: 'node'; x: number; y: number; id: string }
-  | { kind: 'edge'; x: number; y: number; id: string };
+/** A Space press shorter than this (without panning) toggles the quick preview. */
+const SPACE_TAP_MS = 300;
 
 interface GraphEditor2DProps {
   readOnly: boolean;
   theme: ResolvedTheme;
+  /** The sheet is locked by its owner (editing is off, but the lock can be lifted here). */
+  sheetLocked?: boolean;
 }
 
 function updateSelectedIds(
@@ -169,75 +122,6 @@ function connectionAriaLabel(
   return `${edgeTypeLabel(connection, customEdgeTypes)} connection${label} from ${source} to ${target}`;
 }
 
-function isExportableElement(element: HTMLElement): boolean {
-  const excluded = ['react-flow__minimap', 'react-flow__controls', 'react-flow__panel'];
-  return !excluded.some((className) => element.classList?.contains(className));
-}
-
-function ZoomPill(): React.JSX.Element {
-  const { zoom } = useViewport();
-  const reactFlow = useReactFlow();
-  const selection = useGraphStore((state) => state.selection);
-  const [open, setOpen] = useState(false);
-
-  return (
-    <div className="pointer-events-auto relative">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="rounded-md border bg-card px-2 py-1 text-xs font-semibold tabular-nums shadow-sm hover:bg-accent"
-        title="Zoom level (click for presets)"
-      >
-        {Math.round(zoom * 100)}%
-      </button>
-      {open && (
-        <div className="absolute bottom-9 left-0 z-50 w-36 rounded-lg border bg-popover p-1 text-xs shadow-lg">
-          {[0.5, 0.75, 1, 1.5, 2].map((lvl) => (
-            <button
-              key={lvl}
-              type="button"
-              onClick={() => {
-                void reactFlow.zoomTo(lvl, { duration: 250 });
-                setOpen(false);
-              }}
-              className="flex w-full items-center justify-between rounded px-2 py-1 hover:bg-accent"
-            >
-              <span>{Math.round(lvl * 100)}%</span>
-            </button>
-          ))}
-          <div className="my-1 h-px bg-border" />
-          <button
-            type="button"
-            onClick={() => {
-              void reactFlow.fitView({ padding: 0.2, duration: 350 });
-              setOpen(false);
-            }}
-            className="flex w-full items-center rounded px-2 py-1 hover:bg-accent"
-          >
-            Fit to view (F)
-          </button>
-          {selection.nodeIds.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                void reactFlow.fitView({
-                  nodes: selection.nodeIds.map((id) => ({ id })),
-                  padding: 0.35,
-                  duration: 350,
-                });
-                setOpen(false);
-              }}
-              className="flex w-full items-center rounded px-2 py-1 hover:bg-accent"
-            >
-              Zoom to selection
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 function isInteractiveElement(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLElement &&
@@ -246,31 +130,28 @@ function isInteractiveElement(target: EventTarget | null): boolean {
   );
 }
 
-/** Left / centre / right (or top / middle / bottom) lines of a node, in flow coordinates. */
-function alignmentLines(start: number, size: number): number[] {
-  return [start, start + size / 2, start + size];
-}
-
-/** Finds the line of `candidates` closest to one of `own`, within `threshold`. */
-function closestAlignment(own: number[], candidates: number[], threshold: number): number | null {
-  let best: number | null = null;
-  let bestDistance = threshold;
-  for (const line of own) {
-    for (const candidate of candidates) {
-      const distance = Math.abs(candidate - line);
-      if (distance <= bestDistance) {
-        best = candidate;
-        bestDistance = distance;
-      }
-    }
+/** After a link made with the connect tool: tool lock keeps the tool on, otherwise back to select. */
+function finishConnectTool(): void {
+  const ui = useUiStore.getState();
+  if (ui.canvasTool !== 'connect') {
+    return;
   }
-  return best;
+  if (ui.toolLock) {
+    ui.setConnectSourceId(null);
+  } else {
+    ui.setCanvasTool('select');
+  }
 }
 
-export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JSX.Element {
+export function GraphEditor2D({ readOnly, theme, sheetLocked = false }: GraphEditor2DProps): React.JSX.Element {
   const reactFlow = useReactFlow<RoleFlowNode, ConnectionFlowEdge>();
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const { nodes: visibleNodes, edges: visibleEdges } = useVisibleGraph();
+  const { nodes: visibleGraphNodes, edges: visibleGraphEdges } = useVisibleGraph();
+  const perspective = usePerspectiveVisibility();
+  const { nodes: filteredNodes, edges: filteredEdges } = useMemo(
+    () => applyPerspectiveFilter(visibleGraphNodes, visibleGraphEdges, perspective),
+    [visibleGraphNodes, visibleGraphEdges, perspective],
+  );
   const boardName = useGraphStore((state) => state.boardName);
   const selection = useGraphStore((state) => state.selection);
   const highlight = useHighlight();
@@ -283,16 +164,33 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   const sketchMode = useUiStore((state) => state.sketchMode);
   const showMinimap = useUiStore((state) => state.showMinimap);
   const trafficSimulation = useUiStore((state) => state.trafficSimulation);
+  const wheelMode = useCanvasPrefsStore((state) => state.wheelMode);
   const resolveEdgeColor = useEdgeColorResolver();
   const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
+  const { canComment } = useSheetAccess();
   const [contextMenu, setContextMenu] = useState<ContextMenuTarget | null>(null);
   const [spacePan, setSpacePan] = useState(false);
-  const [alignGuides, setAlignGuides] = useState<GuideLines>(NO_GUIDES);
-  const frameDragStartRef = useRef<{
-    frameId: string;
-    startPos: { x: number; y: number };
-    childOrigins: Array<{ id: string; x: number; y: number }>;
-  } | null>(null);
+  const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
+  const [commentDraft, setCommentDraft] = useState<XYPosition | null>(null);
+  /** The Space press in progress: when it started and whether the pointer was used (panning). */
+  const spacePressRef = useRef<{ at: number; pointerUsed: boolean } | null>(null);
+
+  // Hidden nodes stay in the sheet's data but are not drawn, nor are connections touching them.
+  const visibleNodes = useMemo(() => {
+    if (!filteredNodes.some((node) => node.hidden)) {
+      return filteredNodes;
+    }
+    return filteredNodes.filter((node) => !node.hidden);
+  }, [filteredNodes]);
+  const visibleEdges = useMemo(() => {
+    const hiddenIds = new Set(filteredNodes.filter((node) => node.hidden).map((node) => node.id));
+    if (hiddenIds.size === 0) {
+      return filteredEdges;
+    }
+    return filteredEdges.filter(
+      (edge) => !hiddenIds.has(edge.source) && !hiddenIds.has(edge.target),
+    );
+  }, [filteredNodes, filteredEdges]);
 
   const isPanTool = canvasTool === 'pan' || spacePan;
   const isConnectTool = !readOnly && canvasTool === 'connect';
@@ -302,31 +200,60 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
     ? visibleNodes.find((node) => node.id === connectSourceId)
     : undefined;
 
-  // Hold Space to pan temporarily with any tool.
+  // Hold Space to pan temporarily with any tool; a quick tap toggles the selected node's preview.
   useEffect(() => {
+    function toggleQuickPreview(): void {
+      if (useUiStore.getState().presentation) return;
+      setPreviewNodeId((current) => {
+        if (current) return null;
+        const { nodeIds } = useGraphStore.getState().selection;
+        return nodeIds.length === 1 ? nodeIds[0] : null;
+      });
+    }
     function onKeyDown(e: KeyboardEvent): void {
       if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       // Space activates focused buttons and types in fields: leave those alone.
       if (isInteractiveElement(e.target)) return;
       e.preventDefault();
       setSpacePan(true);
+      spacePressRef.current = { at: performance.now(), pointerUsed: false };
     }
     function onKeyUp(e: KeyboardEvent): void {
-      if (e.code === 'Space') setSpacePan(false);
+      if (e.code !== 'Space') return;
+      setSpacePan(false);
+      const press = spacePressRef.current;
+      spacePressRef.current = null;
+      if (press && !press.pointerUsed && performance.now() - press.at < SPACE_TAP_MS) {
+        toggleQuickPreview();
+      }
+    }
+    function onPointerDown(): void {
+      if (spacePressRef.current) spacePressRef.current.pointerUsed = true;
     }
     // Releasing Space in another window would otherwise leave pan mode stuck on.
     function onBlur(): void {
       setSpacePan(false);
+      spacePressRef.current = null;
     }
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('blur', onBlur);
     };
   }, []);
+
+  // An open preview follows the selection (e.g. Tab to the next node) and closes without one.
+  useEffect(() => {
+    setPreviewNodeId((current) => {
+      if (!current) return current;
+      return selection.nodeIds.length === 1 ? selection.nodeIds[0] : null;
+    });
+  }, [selection.nodeIds]);
 
   const buildFlowNodes = useCallback(
     (previous: RoleFlowNode[]): RoleFlowNode[] => {
@@ -341,9 +268,10 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         measured: previousById.get(role.id)?.measured,
         selected: selectedIds.has(role.id),
         draggable: !readOnly && !role.locked && !isPanTool && !isConnectTool && !isLaserTool,
+        connectable: !readOnly && !role.locked,
         data: {
           role,
-          dimmed: isNodeDimmed(highlight, role.id),
+          dimmed: isNodeDimmed(highlight, role.id) || perspective?.nodeState.get(role.id) === 'dim',
           readOnly,
           isConnectSource: isConnectTool && connectSourceId === role.id,
           failureState: failureImpact?.states.get(role.id) ?? null,
@@ -360,6 +288,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       isLaserTool,
       connectSourceId,
       failureImpact,
+      perspective,
     ],
   );
 
@@ -381,6 +310,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
 
   const flowEdges = useMemo((): ConnectionFlowEdge[] => {
     const selectedEdgeIds = new Set(selection.edgeIds);
+    const pairKeys = new Set(visibleEdges.map((edge) => `${edge.source}->${edge.target}`));
     return visibleEdges.map((connection) => {
     const effectiveConnection =
       trafficSimulation && connection.style !== 'animated'
@@ -394,16 +324,19 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       source: connection.source,
       target: connection.target,
       selected: selectedEdgeIds.has(connection.id),
-      reconnectable: !readOnly,
+      reconnectable: !readOnly && !connection.locked,
       markerEnd: marker,
       markerStart: connection.direction === 'two-way' ? marker : undefined,
       // Screen readers get the connection type in words, not only as a colour.
       ariaLabel: connectionAriaLabel(connection, titleById, customEdgeTypes),
       data: {
         connection: effectiveConnection,
-        dimmed: isEdgeDimmed(highlight, connection.id),
+        dimmed:
+          isEdgeDimmed(highlight, connection.id) ||
+          perspective?.edgeState.get(connection.id) === 'dim',
         readOnly,
         broken: failureImpact?.brokenEdgeIds.includes(connection.id) ?? false,
+        parallelSide: pairKeys.has(`${connection.target}->${connection.source}`) ? 1 : 0,
       },
     };
     });
@@ -417,105 +350,19 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
     failureImpact,
     resolveEdgeColor,
     customEdgeTypes,
+    perspective,
   ]);
 
   /* ---------- View commands for toolbar, search, presentation and export ---------- */
 
-  useEffect(() => {
-    function exportFilename(extension: string): string {
-      return `${slugify(useGraphStore.getState().boardName)}-2d.${extension}`;
-    }
-    function exportOptions(opts?: PngExportOptions): Parameters<typeof toPng>[1] {
-      const background = getComputedStyle(document.documentElement).getPropertyValue('--canvas');
-      return {
-        backgroundColor: opts?.transparent ? undefined : `hsl(${background.trim()})`,
-        pixelRatio: opts?.scale ?? 3,
-        filter: (element: HTMLElement) => isExportableElement(element),
-      };
-    }
-    function flowElement(): HTMLElement {
-      const element = wrapperRef.current?.querySelector<HTMLElement>('.react-flow');
-      if (!element) {
-        throw new Error('The canvas is not ready yet.');
-      }
-      return element;
-    }
-
-    return registerViewCommands({
-      fitView: () => {
-        void reactFlow.fitView({ padding: 0.2, duration: 500 });
-      },
-      focusNodes: (nodeIds) => {
-        const bounds = wrapperRef.current?.getBoundingClientRect();
-        if (nodeIds.length === 0 || !bounds) {
-          return;
-        }
-        // While presenting, keep the focused roles above the caption card.
-        const reservedBottom = useUiStore.getState().presentation ? PRESENTATION_CAPTION_HEIGHT : 0;
-        const viewport = getViewportForBounds(
-          reactFlow.getNodesBounds(nodeIds),
-          bounds.width,
-          Math.max(bounds.height - reservedBottom, 200),
-          FOCUS_MIN_ZOOM,
-          FOCUS_MAX_ZOOM,
-          nodeIds.length === 1 ? 0.6 : 0.3,
-        );
-        void reactFlow.setViewport(viewport, { duration: 700 });
-      },
-      getNewNodePosition: () => {
-        const bounds = wrapperRef.current?.getBoundingClientRect();
-        if (!bounds) {
-          return { x: 0, y: 0 };
-        }
-        const center = reactFlow.screenToFlowPosition({
-          x: bounds.left + bounds.width / 2,
-          y: bounds.top + bounds.height / 2,
-        });
-        const jitter = (): number => Math.round((Math.random() - 0.5) * NEW_NODE_JITTER);
-        return {
-          x: Math.round(center.x - DEFAULT_NODE_SIZE.width / 2 + jitter()),
-          y: Math.round(center.y - DEFAULT_NODE_SIZE.height / 2 + jitter()),
-        };
-      },
-      getNodeSizes: () => {
-        const sizes = new Map<string, NodeSize>();
-        for (const node of reactFlow.getNodes()) {
-          if (node.measured?.width && node.measured.height) {
-            sizes.set(node.id, { width: node.measured.width, height: node.measured.height });
-          }
-        }
-        return sizes;
-      },
-      exportPng: async (opts) => {
-        const scale = opts?.scale ?? 3;
-        // html-to-image is only needed for exports, so it is loaded on first use.
-        const { toPng: renderPng } = await import('html-to-image');
-        downloadDataUrl(await renderPng(flowElement(), exportOptions(opts)), exportFilename('png'));
-        toast.success(
-          `Exported high-resolution PNG (${scale}×${opts?.transparent ? ', transparent' : ''})`,
-        );
-      },
-      capturePngDataUrl: async () => {
-        try {
-          const { toPng: renderPng } = await import('html-to-image');
-          return await renderPng(flowElement(), exportOptions());
-        } catch {
-          return null;
-        }
-      },
-      getViewport: () => reactFlow.getViewport(),
-      setViewport: (viewport) => {
-        void reactFlow.setViewport(viewport, { duration: 300 });
-      },
-      exportSvg: async (opts) => {
-        const { toSvg: renderSvg } = await import('html-to-image');
-        downloadDataUrl(await renderSvg(flowElement(), exportOptions(opts)), exportFilename('svg'));
-        toast.success('Exported vector SVG');
-      },
-    });
-  }, [reactFlow]);
+  const { exportingStrokes, pointerRef } = useCanvasViewCommands(wrapperRef, canvasBackground);
+  // Remember this sheet's camera so returning to the tab restores it (F still fits the view).
+  const savedViewport = useRememberedViewport();
 
   /* ---------- React Flow event handlers ---------- */
+
+  const { alignGuides, handleNodeDragStart, handleNodeDrag, handleNodeDragStop } =
+    useNodeDragHandlers(readOnly, setFlowNodes);
 
   const handleNodesChange = useCallback((changes: NodeChange<RoleFlowNode>[]): void => {
     setFlowNodes((current) => applyNodeChanges(changes, current));
@@ -534,127 +381,6 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
     }
   }, []);
 
-  const handleNodeDragStart: OnNodeDrag<RoleFlowNode> = useCallback(
-    (_event, node, draggedNodes): void => {
-      const allNodes = useGraphStore.getState().nodes;
-      const movingIds = new Set(draggedNodes.map((dragged) => dragged.id));
-      movingIds.add(node.id);
-
-      // Grouped siblings (Ctrl+G) travel with any dragged member of their group.
-      const groupIds = new Set(
-        allNodes
-          .filter((n) => movingIds.has(n.id) && n.groupId)
-          .map((n) => n.groupId as string),
-      );
-      const followerIds = new Set<string>();
-      for (const n of allNodes) {
-        if (!movingIds.has(n.id) && !n.locked && n.groupId && groupIds.has(n.groupId)) {
-          followerIds.add(n.id);
-        }
-      }
-      // Frames and swimlanes (also nested ones) carry the unlocked items inside them.
-      const carried = carriedNodeIds([...movingIds, ...followerIds], allNodes, renderedSizeOf());
-      for (const id of carried) {
-        followerIds.add(id);
-      }
-
-      if (followerIds.size > 0) {
-        frameDragStartRef.current = {
-          frameId: node.id,
-          startPos: { x: node.position.x, y: node.position.y },
-          childOrigins: allNodes
-            .filter((n) => followerIds.has(n.id))
-            .map((n) => ({ id: n.id, x: n.position.x, y: n.position.y })),
-        };
-      } else {
-        frameDragStartRef.current = null;
-      }
-    },
-    [],
-  );
-
-  const handleNodeDrag: OnNodeDrag<RoleFlowNode> = useCallback(
-    (_event, dragged, draggedNodes): void => {
-      const draggedIds = new Set(draggedNodes.map((node) => node.id));
-
-      // Nodes inside a dragged frame follow it live, not only when the drag ends.
-      const frameDrag = frameDragStartRef.current;
-      if (frameDrag && frameDrag.frameId === dragged.id && frameDrag.childOrigins.length > 0) {
-        const dx = dragged.position.x - frameDrag.startPos.x;
-        const dy = dragged.position.y - frameDrag.startPos.y;
-        const origins = new Map(frameDrag.childOrigins.map((child) => [child.id, child]));
-        setFlowNodes((current) =>
-          current.map((node) => {
-            const origin = origins.get(node.id);
-            if (!origin || draggedIds.has(node.id)) {
-              return node;
-            }
-            return { ...node, position: { x: origin.x + dx, y: origin.y + dy } };
-          }),
-        );
-      }
-
-      // Alignment guides only make sense when a single node is dragged.
-      if (draggedNodes.length !== 1) {
-        setAlignGuides((current) => (current === NO_GUIDES ? current : NO_GUIDES));
-        return;
-      }
-      const threshold = ALIGN_THRESHOLD_PX / reactFlow.getViewport().zoom;
-      const width = dragged.measured?.width ?? 0;
-      const height = dragged.measured?.height ?? 0;
-      const ownX = alignmentLines(dragged.position.x, width);
-      const ownY = alignmentLines(dragged.position.y, height);
-      const candidatesX: number[] = [];
-      const candidatesY: number[] = [];
-      for (const other of reactFlow.getNodes()) {
-        if (draggedIds.has(other.id) || frameDrag?.childOrigins.some((c) => c.id === other.id)) {
-          continue;
-        }
-        candidatesX.push(...alignmentLines(other.position.x, other.measured?.width ?? 0));
-        candidatesY.push(...alignmentLines(other.position.y, other.measured?.height ?? 0));
-      }
-      const x = closestAlignment(ownX, candidatesX, threshold);
-      const y = closestAlignment(ownY, candidatesY, threshold);
-      setAlignGuides((current) => {
-        if (current.x === x && current.y === y) {
-          return current;
-        }
-        return x === null && y === null ? NO_GUIDES : { x, y };
-      });
-    },
-    [reactFlow],
-  );
-
-  const handleNodeDragStop: OnNodeDrag<RoleFlowNode> = useCallback(
-    (_event, draggedNode, draggedNodes): void => {
-      setAlignGuides(NO_GUIDES);
-      const positions: Record<string, { x: number; y: number }> = Object.fromEntries(
-        draggedNodes.map((node) => [
-          node.id,
-          { x: Math.round(node.position.x), y: Math.round(node.position.y) },
-        ]),
-      );
-
-      // Move child nodes inside a dragged Frame together
-      const frameDrag = frameDragStartRef.current;
-      if (frameDrag && frameDrag.frameId === draggedNode.id && frameDrag.childOrigins.length > 0) {
-        const dx = Math.round(draggedNode.position.x - frameDrag.startPos.x);
-        const dy = Math.round(draggedNode.position.y - frameDrag.startPos.y);
-        for (const child of frameDrag.childOrigins) {
-          if (!positions[child.id]) {
-            positions[child.id] = { x: child.x + dx, y: child.y + dy };
-          }
-        }
-      }
-      frameDragStartRef.current = null;
-
-      useGraphStore.getState().moveNodes(positions);
-      // A node dropped into a lane makes the lane grow; stacked lanes realign.
-      fitSwimlanes();
-    },
-    [],
-  );
-
   const handleConnect = useCallback((connection: Connection): void => {
     const edge = useGraphStore.getState().addEdge({
       source: connection.source,
@@ -662,13 +388,12 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       createdBy: useUiStore.getState().userName,
     });
     if (edge) {
+      finishConnectTool();
       useUiStore.getState().setDetailsOpen(true);
       toast.success('Roles connected — describe what flows & value enhanced in Details.');
       return;
     }
-    if (connection.source !== connection.target) {
-      toast.info('These roles are already connected in this direction.');
-    }
+    toast.info('These roles are already connected in this direction.');
   }, []);
 
   const handleReconnect = useCallback(
@@ -676,7 +401,8 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       if (readOnly || !newConnection.source || !newConnection.target) {
         return;
       }
-      if (newConnection.source === newConnection.target) {
+      if (oldEdge.data?.connection.locked) {
+        toast.info('This connection is locked — unlock it first.');
         return;
       }
       useGraphStore.getState().updateEdge(oldEdge.id, {
@@ -724,6 +450,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         createdBy: userName,
       });
       graph.selectNode(newNode.id);
+      finishConnectTool();
       useUiStore.getState().setDetailsOpen(true);
       toast.success('Created & connected new role — name it and define its inputs/outputs.');
     },
@@ -749,7 +476,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         target: node.id,
         createdBy: ui.userName,
       });
-      ui.setCanvasTool('select');
+      finishConnectTool();
       if (edge) {
         ui.setDetailsOpen(true);
         toast.success('Link created — add what flows between these roles in Details.');
@@ -786,20 +513,37 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       return;
     }
 
-    // Desktop image file drop
+    // Desktop file drop: diagram files open the Import Preview, images become image nodes
+    // (unless they carry an embedded FlowForge diagram, which is imported instead).
     const files = Array.from(event.dataTransfer.files ?? []);
     if (files.length === 0) {
       return;
     }
     event.preventDefault();
+    const diagrams = files.filter((file) => DIAGRAM_FILE_PATTERN.test(file.name));
     const images = files.filter((file) => file.type.startsWith('image/'));
-    if (images.length === 0) {
-      toast.info('Only image files can be dropped onto the canvas.');
+    if (diagrams.length === 0 && images.length === 0) {
+      toast.info('Drop images or diagram files (.json, .drawio, .excalidraw, .mmd, …) onto the canvas.');
       return;
+    }
+    if (diagrams.length > 1) {
+      toast.info(`Importing ${diagrams[0].name} — drop one diagram file at a time.`);
+    }
+    if (diagrams.length > 0) {
+      void importBoardFile(diagrams[0]);
     }
     const position = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
     images.forEach((file, index) => {
-      void addImageNodeFromFile(file, { x: position.x + index * 40, y: position.y + index * 40 });
+      const at = { x: position.x + index * 40, y: position.y + index * 40 };
+      if (!mayContainScene(file)) {
+        void addImageNodeFromFile(file, at);
+        return;
+      }
+      void importSceneFromImage(file).then((imported) => {
+        if (!imported) {
+          void addImageNodeFromFile(file, at);
+        }
+      });
     });
   }
 
@@ -821,231 +565,12 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
   /* ---------- Context menu ---------- */
 
   const closeContextMenu = useCallback((): void => setContextMenu(null), []);
-
-  function contextMenuItems(target: ContextMenuTarget): ContextMenuItem[] {
-    const ui = useUiStore.getState();
-    const graph = useGraphStore.getState();
-    switch (target.kind) {
-      case 'pane': {
-        const fitItem: ContextMenuItem = {
-          label: 'Fit to view',
-          icon: Maximize,
-          shortcut: 'F',
-          onSelect: () => void reactFlow.fitView({ padding: 0.2, duration: 500 }),
-        };
-        if (readOnly) {
-          return [fitItem];
-        }
-        return [
-          {
-            label: 'Add node here',
-            icon: Plus,
-            shortcut: 'N',
-            onSelect: () => {
-              const position = reactFlow.screenToFlowPosition({ x: target.x, y: target.y });
-              addNode({
-                x: Math.round(position.x - DEFAULT_NODE_SIZE.width / 2),
-                y: Math.round(position.y - DEFAULT_NODE_SIZE.height / 2),
-              });
-            },
-          },
-          ...(graph.clipboard
-            ? [
-                {
-                  label: 'Paste',
-                  icon: ClipboardPaste,
-                  shortcut: `${modKeyLabel}+V`,
-                  onSelect: () => pasteSelection(),
-                },
-              ]
-            : []),
-          ...(graph.nodes.length > 0
-            ? [
-                {
-                  label: 'Select all',
-                  icon: ListChecks,
-                  shortcut: `${modKeyLabel}+A`,
-                  onSelect: () => graph.selectAll(),
-                },
-              ]
-            : []),
-          {
-            label: 'Auto-layout top-down',
-            icon: ArrowDownWideNarrow,
-            shortcut: 'L',
-            onSelect: () => runAutoLayout('TB'),
-          },
-          {
-            label: 'Auto-layout left-right',
-            icon: ArrowRightLeft,
-            shortcut: '⇧L',
-            onSelect: () => runAutoLayout('LR'),
-          },
-          {
-            label: 'Fit into rectangle (compact grid)',
-            icon: RectangleHorizontal,
-            shortcut: 'Alt+L',
-            onSelect: () => runPackLayout('screen'),
-          },
-          {
-            label: 'Fit into square (compact grid)',
-            icon: SquareIcon,
-            shortcut: 'Alt+⇧L',
-            onSelect: () => runPackLayout('square'),
-          },
-          {
-            label: 'Tidy up (snap to grid)',
-            icon: Grid2x2Check,
-            shortcut: 'Alt+T',
-            onSelect: runTidyUp,
-          },
-          fitItem,
-        ];
-      }
-      case 'node': {
-        const nodeObj = graph.nodes.find((n) => n.id === target.id);
-        const focusItems: ContextMenuItem[] = [
-          {
-            label: 'Focus on this node',
-            icon: Crosshair,
-            onSelect: () => ui.setFocus({ mode: 'neighbors', nodeId: target.id }),
-          },
-          {
-            label: 'What reaches this node?',
-            icon: Radar,
-            onSelect: () => ui.setFocus({ mode: 'upstream', nodeId: target.id }),
-          },
-          {
-            label: ui.failedNodeIds.includes(target.id)
-              ? 'Bring back up (what-if)'
-              : 'Simulate failure (what-if)',
-            icon: ServerCrash,
-            onSelect: () => ui.toggleFailedNode(target.id),
-          },
-        ];
-        if (readOnly) {
-          return focusItems;
-        }
-        const selectTarget = (): void => {
-          if (!graph.selection.nodeIds.includes(target.id)) {
-            graph.selectNode(target.id);
-          }
-        };
-        return [
-          {
-            label: 'Edit details',
-            icon: SlidersHorizontal,
-            onSelect: () => {
-              graph.selectNode(target.id);
-              ui.setDetailsOpen(true);
-            },
-          },
-          {
-            label: 'Connect to another node…',
-            icon: Link2,
-            shortcut: 'C',
-            onSelect: () => ui.startConnectFrom(target.id),
-          },
-          ...focusItems,
-          {
-            label: 'Copy',
-            icon: Copy,
-            shortcut: `${modKeyLabel}+C`,
-            onSelect: () => {
-              selectTarget();
-              copySelection();
-            },
-          },
-          {
-            label: 'Cut',
-            icon: Scissors,
-            shortcut: `${modKeyLabel}+X`,
-            onSelect: () => {
-              selectTarget();
-              cutSelection();
-            },
-          },
-          {
-            label: 'Duplicate',
-            icon: Copy,
-            shortcut: `${modKeyLabel}+D`,
-            onSelect: () => {
-              selectTarget();
-              duplicateSelection();
-            },
-          },
-          ...(graph.selection.nodeIds.length >= 2 && graph.selection.nodeIds.includes(target.id)
-            ? [
-                {
-                  label: 'Make same size',
-                  icon: Scaling,
-                  onSelect: () => makeSameSize('both'),
-                },
-              ]
-            : []),
-          {
-            label: 'Bring to front',
-            icon: BringToFront,
-            onSelect: () => graph.bringToFront([target.id]),
-          },
-          {
-            label: 'Send to back',
-            icon: SendToBack,
-            onSelect: () => graph.sendToBack([target.id]),
-          },
-          {
-            label: nodeObj?.locked ? 'Unlock' : 'Lock position',
-            icon: nodeObj?.locked ? Unlock : Lock,
-            onSelect: () => graph.toggleLockNodes([target.id]),
-          },
-          {
-            label: 'Delete',
-            icon: Trash2,
-            shortcut: 'Del',
-            destructive: true,
-            onSelect: () => {
-              selectTarget();
-              deleteSelection();
-            },
-          },
-        ];
-      }
-      case 'edge': {
-        const edgeObj = graph.edges.find((e) => e.id === target.id);
-        return [
-          {
-            label: 'Edit connection',
-            icon: SlidersHorizontal,
-            onSelect: () => {
-              graph.selectEdge(target.id);
-              ui.setDetailsOpen(true);
-            },
-          },
-          ...(edgeObj?.controlPoint
-            ? [
-                {
-                  label: 'Reset curve',
-                  icon: Spline,
-                  onSelect: () => graph.updateEdge(target.id, { controlPoint: null }),
-                },
-              ]
-            : []),
-          {
-            label: 'Delete connection',
-            icon: Trash2,
-            shortcut: 'Del',
-            destructive: true,
-            onSelect: () => {
-              graph.selectEdge(target.id);
-              deleteSelection();
-            },
-          },
-        ];
-      }
-    }
-  }
+  const closePreview = useCallback((): void => setPreviewNodeId(null), []);
+  const closeCommentDraft = useCallback((): void => setCommentDraft(null), []);
 
   const selectedNodeCount = selection.nodeIds.length;
+  const showPreview =
+    previewNodeId !== null && !isPresenting && visibleNodes.some((node) => node.id === previewNodeId);
 
   return (
     <div
@@ -1058,6 +583,12 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         isLaserTool && 'cursor-crosshair',
       )}
       onDoubleClick={handleDoubleClick}
+      onPointerMove={(event) => {
+        pointerRef.current = reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      }}
+      onPointerLeave={() => {
+        pointerRef.current = null;
+      }}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
@@ -1082,11 +613,16 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         onNodeDrag={handleNodeDrag}
         onNodeDragStop={handleNodeDragStop}
         onNodeClick={handleNodeClick}
+        onEdgeDoubleClick={(_event, edge) => {
+          if (!readOnly) {
+            useGraphStore.getState().selectEdge(edge.id);
+            useUiStore.getState().setEditingEdgeId(edge.id);
+          }
+        }}
         onConnect={handleConnect}
         onReconnect={handleReconnect}
         edgesReconnectable={!readOnly}
         onConnectEnd={handleConnectEnd}
-        isValidConnection={(connection) => connection.source !== connection.target}
         connectionMode={ConnectionMode.Loose}
         onPaneClick={() => {
           if (isConnectTool) {
@@ -1113,6 +649,7 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         nodesDraggable={!readOnly && !isPanTool && !isConnectTool}
         nodesConnectable={!readOnly}
         panOnDrag
+        {...wheelModeFlowProps(wheelMode)}
         elementsSelectable={!isPanTool}
         deleteKeyCode={null}
         selectionKeyCode="Shift"
@@ -1120,7 +657,8 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         zoomOnDoubleClick={false}
         snapToGrid={snapToGrid}
         snapGrid={SNAP_GRID}
-        fitView
+        fitView={!savedViewport}
+        defaultViewport={savedViewport ?? undefined}
         fitViewOptions={{ padding: 0.2 }}
         minZoom={CANVAS_MIN_ZOOM}
         maxZoom={CANVAS_MAX_ZOOM}
@@ -1139,11 +677,22 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
         <CollaborationLayer readOnly={readOnly} />
         {!isPresenting && (
           <>
-            <FreehandCanvasOverlay readOnly={readOnly} suspended={spacePan} />
+            <FreehandCanvasOverlay
+              readOnly={readOnly}
+              suspended={spacePan}
+              exporting={exportingStrokes}
+            />
             <AlignmentGuides guides={alignGuides} />
+            <SpacingHandles readOnly={readOnly} />
+            <PageGuidesOverlay />
             <LintBadgesOverlay />
             <VersionDiffOverlay />
-            <div className="pointer-events-none absolute bottom-3 left-14 z-30 flex items-center gap-1.5">
+            <ImpliedConnectionsOverlay />
+            <CanvasCommentPins draft={commentDraft} onDraftDone={closeCommentDraft} />
+            <div
+              className="pointer-events-none absolute bottom-3 left-14 z-30 flex items-center gap-1.5"
+              data-export-ignore="true"
+            >
               <ZoomPill />
             </div>
             {showMinimap && (
@@ -1189,143 +738,27 @@ export function GraphEditor2D({ readOnly, theme }: GraphEditor2DProps): React.JS
       )}
 
       {!readOnly && !isPresenting && selectedNodeCount >= 2 && (
-        <div
-          role="toolbar"
-          aria-label="Align and distribute selected roles"
-          onKeyDown={handleToolbarKeyDown}
-          className="pointer-events-auto absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border bg-card/95 p-1 shadow-md backdrop-blur"
-        >
-          <span className="px-2 text-[11px] font-semibold text-muted-foreground">
-            {selectedNodeCount} selected
-          </span>
-          <div className="mx-0.5 h-5 w-px bg-border" />
-          <Tooltip content="Align left">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align left"
-              onClick={() => alignSelection('left')}
-            >
-              <AlignStartVertical className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Align horizontal center">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align horizontal center"
-              onClick={() => alignSelection('center')}
-            >
-              <AlignCenterVertical className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Align right">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align right"
-              onClick={() => alignSelection('right')}
-            >
-              <AlignEndVertical className="size-4" />
-            </Button>
-          </Tooltip>
-          <div className="mx-0.5 h-5 w-px bg-border" />
-          <Tooltip content="Align top">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align top"
-              onClick={() => alignSelection('top')}
-            >
-              <AlignStartHorizontal className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Align vertical middle">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align vertical middle"
-              onClick={() => alignSelection('middle')}
-            >
-              <AlignCenterHorizontal className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Align bottom">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Align bottom"
-              onClick={() => alignSelection('bottom')}
-            >
-              <AlignEndHorizontal className="size-4" />
-            </Button>
-          </Tooltip>
-          {selectedNodeCount >= 3 && (
-            <>
-              <div className="mx-0.5 h-5 w-px bg-border" />
-              <Tooltip content="Distribute horizontally">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Distribute horizontally"
-                  onClick={() => distributeSelection('horizontal')}
-                >
-                  <AlignHorizontalSpaceAround className="size-4" />
-                </Button>
-              </Tooltip>
-              <Tooltip content="Distribute vertically">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Distribute vertically"
-                  onClick={() => distributeSelection('vertical')}
-                >
-                  <AlignVerticalSpaceAround className="size-4" />
-                </Button>
-              </Tooltip>
-            </>
-          )}
-          <div className="mx-0.5 h-5 w-px bg-border" />
-          <Tooltip content="Same width (match the widest)">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Make same width"
-              onClick={() => makeSameSize('width')}
-            >
-              <StretchHorizontal className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Same height (match the tallest)">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Make same height"
-              onClick={() => makeSameSize('height')}
-            >
-              <StretchVertical className="size-4" />
-            </Button>
-          </Tooltip>
-          <Tooltip content="Same size (match the largest)">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Make same size"
-              onClick={() => makeSameSize('both')}
-            >
-              <Scaling className="size-4" />
-            </Button>
-          </Tooltip>
-        </div>
+        <SelectionAlignToolbar selectedNodeCount={selectedNodeCount} />
       )}
 
       {!isPresenting && <VersionComparePanel />}
+
+      {showPreview && previewNodeId && (
+        <NodeQuickPreview nodeId={previewNodeId} onClose={closePreview} />
+      )}
 
       {contextMenu && (
         <CanvasContextMenu
           x={contextMenu.x}
           y={contextMenu.y}
-          items={contextMenuItems(contextMenu)}
+          items={buildContextMenuItems(contextMenu, {
+            readOnly,
+            sheetLocked,
+            canComment,
+            fitView: () => void reactFlow.fitView({ padding: 0.2, duration: 500 }),
+            screenToFlowPosition: reactFlow.screenToFlowPosition,
+            onCommentHere: setCommentDraft,
+          })}
           onClose={closeContextMenu}
         />
       )}

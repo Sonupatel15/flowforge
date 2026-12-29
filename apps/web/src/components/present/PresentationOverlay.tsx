@@ -4,6 +4,7 @@ import {
   Box,
   ChevronLeft,
   ChevronRight,
+  Circle,
   NotebookText,
   Pause,
   Play,
@@ -21,6 +22,7 @@ import {
   savePreviewAsStory,
   startCyclePreview,
   startPresentation,
+  startWalkthroughRecording,
   stopPresentation,
 } from '@/lib/actions';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
@@ -31,6 +33,7 @@ import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { usePresenceStore } from '@/store/presenceStore';
 import { useUiStore } from '@/store/uiStore';
+import { useWalkthroughStore } from '@/store/walkthroughStore';
 
 const CAMERA_SETTLE_DELAY_MS = 120;
 const AUTOPLAY_TICK_MS = 200;
@@ -51,6 +54,9 @@ export function PresentationOverlay(): React.JSX.Element | null {
   const stories = useGraphStore((state) => state.stories);
   const leading = usePresenceStore((state) => state.leading);
   const canLead = usePresenceStore((state) => state.reach !== 'none');
+  /* A recorded walkthrough is playing: it drives the steps, so manual navigation is hidden. */
+  const isPlayback = useWalkthroughStore((state) => state.playerId !== null);
+  const isRecorderOpen = useWalkthroughStore((state) => state.recorder !== null);
 
   const prefersReducedMotion = useReducedMotion();
   const [isPlaying, setIsPlaying] = useState(false);
@@ -149,6 +155,9 @@ export function PresentationOverlay(): React.JSX.Element | null {
       return;
     }
     function handleKeyDown(event: KeyboardEvent): void {
+      if (isPlayback) {
+        return;
+      }
       if (event.key === 'Escape') {
         stopPresentation();
         return;
@@ -227,7 +236,13 @@ export function PresentationOverlay(): React.JSX.Element | null {
   return (
     <>
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-4">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-full border bg-card/95 px-3 py-1 shadow-sm backdrop-blur">
+        {/* Switching story mid-recording or during playback would break the walkthrough timeline. */}
+        <div
+          className={cn(
+            'pointer-events-auto flex items-center gap-2 rounded-full border bg-card/95 px-3 py-1 shadow-sm backdrop-blur',
+            (isPlayback || isRecorderOpen) && 'invisible',
+          )}
+        >
           <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Preview:
           </span>
@@ -293,7 +308,18 @@ export function PresentationOverlay(): React.JSX.Element | null {
               </button>
             ))}
           </div>
-          {presentation.story.id.startsWith('cycle:') && (
+          {!isPlayback && !isRecorderOpen && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full bg-card/90"
+              title="Record your voice (and camera) while you step through this story"
+              onClick={() => startWalkthroughRecording(presentation.story.id)}
+            >
+              <Circle className="fill-red-500 text-red-500" /> Record walkthrough
+            </Button>
+          )}
+          {!isPlayback && presentation.story.id.startsWith('cycle:') && (
             <Button
               variant="outline"
               size="sm"
@@ -304,7 +330,7 @@ export function PresentationOverlay(): React.JSX.Element | null {
               <BookmarkPlus /> Save as story
             </Button>
           )}
-          {canLead && (
+          {canLead && !isPlayback && (
             <Button
               variant={leading ? 'default' : 'outline'}
               size="sm"
@@ -320,14 +346,16 @@ export function PresentationOverlay(): React.JSX.Element | null {
               <Radio /> {leading ? 'Stop follow mode' : 'Start follow mode'}
             </Button>
           )}
-          <Button
-            variant="outline"
-            size="sm"
-            className="rounded-full bg-card/90"
-            onClick={stopPresentation}
-          >
-            <X /> Exit <Kbd className="ml-1">Esc</Kbd>
-          </Button>
+          {!isPlayback && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="rounded-full bg-card/90"
+              onClick={stopPresentation}
+            >
+              <X /> Exit <Kbd className="ml-1">Esc</Kbd>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -408,7 +436,12 @@ export function PresentationOverlay(): React.JSX.Element | null {
                     </span>
                   </div>
                 )}
-                <div className="mt-5 flex items-center justify-between gap-4">
+                <div
+                  className={cn(
+                    'mt-5 flex items-center justify-between gap-4',
+                    isPlayback && 'hidden',
+                  )}
+                >
                   <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {presentation.steps.map((candidate, index) => (
                       <button

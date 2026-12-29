@@ -5,6 +5,7 @@ import {
   ArrowUpToLine,
   Circle,
   FileDown,
+  Mic,
   Play,
   Plus,
   Presentation,
@@ -26,7 +27,13 @@ import {
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
-import { saveStories, startPresentation } from '@/lib/actions';
+import {
+  exportStoryPptx,
+  exportStorySequence,
+  saveStories,
+  startPresentation,
+  startWalkthroughRecording,
+} from '@/lib/actions';
 import {
   buildCyclePreviewStory,
   PREVIEW_CYCLE_META,
@@ -541,6 +548,15 @@ export function StoryEditorDialog(): React.JSX.Element {
                 >
                   <Circle className="fill-red-500 text-red-500" /> Record from clicks
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                  title="Save, present this story and record your voice (and camera) while you step through it. Kept in this browser only."
+                  onClick={() => void saveAndThen((storyId) => startWalkthroughRecording(storyId))}
+                >
+                  <Mic /> Record walkthrough
+                </Button>
                 <span className="ml-auto flex flex-wrap gap-2">
                   <Button
                     variant="ghost"
@@ -559,6 +575,33 @@ export function StoryEditorDialog(): React.JSX.Element {
                     onClick={() => void saveAndThen((storyId) => void exportStory(storyId, 'slides'))}
                   >
                     <Presentation /> Export slides
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                    title="Save, then download one PowerPoint slide per step"
+                    onClick={() => void saveAndThen((storyId) => void exportStoryPptx(storyId))}
+                  >
+                    <Presentation /> PowerPoint
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                    title="Save, then download a Mermaid sequence diagram"
+                    onClick={() => void saveAndThen((storyId) => void exportStorySequence(storyId, 'mermaid'))}
+                  >
+                    <FileDown /> Sequence (.mmd)
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={isSaving || hasInvalidStory || activeStory.steps.length === 0}
+                    title="Save, then download a PlantUML sequence diagram"
+                    onClick={() => void saveAndThen((storyId) => void exportStorySequence(storyId, 'plantuml'))}
+                  >
+                    <FileDown /> Sequence (.puml)
                   </Button>
                 </span>
               </div>

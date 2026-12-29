@@ -103,7 +103,11 @@ function renderSimpleMarkdown(raw: string): string {
 export function buildStandaloneHtmlReport(
   board: ReportBoardData,
   diagramDataUrl: string | null,
-  options: { autoPrint?: boolean } = {},
+  options: {
+    autoPrint?: boolean;
+    /** Text description of the diagram image for screen readers (see lib/altText.ts). */
+    diagramAlt?: string;
+  } = {},
 ): string {
   const byId = new Map(board.nodes.map((n) => [n.id, n]));
   const exportedAt = new Date().toLocaleString();
@@ -328,6 +332,7 @@ export function buildStandaloneHtmlReport(
   .step-caption { color: var(--muted); font-size: 12px; }
   .comment-list { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 24px; font-size: 13px; }
   .hidden { display: none !important; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   @media print {
     body { background: #fff; padding: 0; }
     .no-print { display: none !important; }
@@ -337,7 +342,7 @@ export function buildStandaloneHtmlReport(
 </style>
 </head>
 <body>
-<div class="container">
+<main class="container">
   <header class="hero">
     <h1>${escapeHtml(board.name)}</h1>
     ${board.description ? `<p>${escapeHtml(board.description)}</p>` : ''}
@@ -354,19 +359,19 @@ export function buildStandaloneHtmlReport(
       ? `<section>
           <h2>Architecture &amp; Flow Diagram</h2>
           <div class="diagram-box">
-            <img src="${diagramDataUrl}" alt="${escapeHtml(board.name)} diagram" onclick="window.open(this.src, '_blank')" />
+            <img src="${diagramDataUrl}" alt="${escapeHtml(options.diagramAlt || `${board.name} diagram`)}" onclick="window.open(this.src, '_blank')" />
           </div>
         </section>`
       : ''
   }
 
   <div class="controls no-print">
-    <input id="searchInput" type="search" placeholder="Filter roles, KPIs, inputs, outputs, or connections…" />
-    <button class="filter-btn active" data-cat="all">All (${board.nodes.length})</button>
+    <input id="searchInput" type="search" aria-label="Filter roles and connections" placeholder="Filter roles, KPIs, inputs, outputs, or connections…" />
+    <button type="button" class="filter-btn active" aria-pressed="true" data-cat="all">All (${board.nodes.length})</button>
     ${categoriesUsed
       .map(
         (cat) =>
-          `<button class="filter-btn" data-cat="${cat}">${escapeHtml(CATEGORY_META[cat].label)}</button>`,
+          `<button type="button" class="filter-btn" aria-pressed="false" data-cat="${cat}">${escapeHtml(CATEGORY_META[cat].label)}</button>`,
       )
       .join('')}
   </div>
@@ -379,13 +384,14 @@ export function buildStandaloneHtmlReport(
   <section class="page-break">
     <h2>Connections &amp; Value-Enhancement Matrix</h2>
     <table>
+      <caption class="sr-only">Connections between roles</caption>
       <thead>
         <tr>
-          <th>From → To</th>
-          <th>Relationship</th>
-          <th>What Flows (Input / Output)</th>
-          <th>How It Enhances Value</th>
-          <th>Details</th>
+          <th scope="col">From → To</th>
+          <th scope="col">Relationship</th>
+          <th scope="col">What Flows (Input / Output)</th>
+          <th scope="col">How It Enhances Value</th>
+          <th scope="col">Details</th>
         </tr>
       </thead>
       <tbody id="edgesBody">${edgeRowsHtml}</tbody>
@@ -394,7 +400,7 @@ export function buildStandaloneHtmlReport(
 
   ${storiesHtml}
   ${commentsHtml}
-</div>
+</main>
 <script>
   (function() {
     var activeCat = 'all';
@@ -416,7 +422,10 @@ export function buildStandaloneHtmlReport(
     buttons.forEach(function(btn) {
       btn.addEventListener('click', function() {
         activeCat = btn.dataset.cat;
-        buttons.forEach(function(b) { b.classList.toggle('active', b === btn); });
+        buttons.forEach(function(b) {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-pressed', String(b === btn));
+        });
         applyFilter();
       });
     });

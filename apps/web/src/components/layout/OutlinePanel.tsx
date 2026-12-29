@@ -1,5 +1,5 @@
 import type { RoleNode } from '@flowforge/shared';
-import { ChevronDown, ChevronRight, ListTree, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, ListTree, Lock, Unlock, X } from 'lucide-react';
 import { type KeyboardEvent, useMemo, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -16,6 +16,7 @@ interface TreeItem {
   hint: string;
   level: number;
   target: { type: 'node' | 'edge'; id: string };
+  locked?: boolean;
   children: TreeItem[];
 }
 
@@ -24,7 +25,7 @@ interface TreeItem {
  * components inside them, each component with its outgoing connections. Arrow keys move,
  * Right/Left expand and collapse, Home/End jump, Enter shows the item on the canvas.
  */
-export function OutlinePanel(): React.JSX.Element | null {
+export function OutlinePanel({ readOnly = false }: { readOnly?: boolean }): React.JSX.Element | null {
   const open = useUiStore((state) => state.outlineOpen);
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
@@ -42,6 +43,7 @@ export function OutlinePanel(): React.JSX.Element | null {
       hint: nodeTypeLabel(node, customNodeTypes),
       level,
       target: { type: 'node', id: node.id },
+      locked: Boolean(node.locked),
       children: edges
         .filter((edge) => edge.source === node.id)
         .map((edge) => ({
@@ -67,6 +69,7 @@ export function OutlinePanel(): React.JSX.Element | null {
             : `Frame · ${members.length} items`,
         level: 1,
         target: { type: 'node', id: container.id },
+        locked: Boolean(container.locked),
         children: members.map((member) => nodeItem(member, 2)),
       };
     });
@@ -213,7 +216,7 @@ export function OutlinePanel(): React.JSX.Element | null {
                   activate(item);
                 }}
                 className={cn(
-                  'flex cursor-pointer items-center gap-1 rounded-md py-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
+                  'group/item flex cursor-pointer items-center gap-1 rounded-md py-1 pr-2 text-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                   isSelected && 'bg-primary/10 text-primary',
                 )}
                 style={{ paddingLeft: `${(item.level - 1) * 14 + 4}px` }}
@@ -242,6 +245,25 @@ export function OutlinePanel(): React.JSX.Element | null {
                 <span className="max-w-[45%] truncate text-[10px] text-muted-foreground">
                   {item.hint}
                 </span>
+                {item.target.type === 'node' && (!readOnly || item.locked) && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    disabled={readOnly}
+                    aria-label={item.locked ? `Unlock ${item.label}` : `Lock ${item.label}`}
+                    title={item.locked ? 'Unlock' : 'Lock (no moving or editing)'}
+                    className={cn(
+                      'flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground',
+                      !item.locked && 'opacity-0 group-hover/item:opacity-100',
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      useGraphStore.getState().toggleLockNodes([item.target.id]);
+                    }}
+                  >
+                    {item.locked ? <Lock className="size-3" /> : <Unlock className="size-3" />}
+                  </button>
+                )}
               </li>
             );
           })}

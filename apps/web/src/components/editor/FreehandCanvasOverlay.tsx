@@ -1,5 +1,5 @@
 import type { FreehandStroke } from '@flowforge/shared';
-import { useReactFlow, useViewport } from '@xyflow/react';
+import { useReactFlow, useViewport, ViewportPortal } from '@xyflow/react';
 import { Eraser, Highlighter, PenTool, Trash2, X } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -81,6 +81,11 @@ interface FreehandCanvasOverlayProps {
   readOnly: boolean;
   /** True while the user temporarily pans (Space held): pointer input goes to the canvas. */
   suspended: boolean;
+  /**
+   * While an image of the diagram is captured, the strokes are also drawn inside the React Flow
+   * viewport (the only layer a full-diagram capture sees).
+   */
+  exporting?: boolean;
 }
 
 /**
@@ -90,6 +95,7 @@ interface FreehandCanvasOverlayProps {
 export function FreehandCanvasOverlay({
   readOnly,
   suspended,
+  exporting = false,
 }: FreehandCanvasOverlayProps): React.JSX.Element {
   const reactFlow = useReactFlow();
   const { x: vpX, y: vpY, zoom } = useViewport();
@@ -252,8 +258,33 @@ export function FreehandCanvasOverlay({
 
   return (
     <>
+      {exporting && renderedStrokes.length > 0 && (
+        <ViewportPortal>
+          <svg
+            className="pointer-events-none absolute left-0 top-0 overflow-visible"
+            width={1}
+            height={1}
+            style={{ zIndex: 1100 }}
+            data-flowforge-export-strokes="true"
+          >
+            {renderedStrokes.map(({ stroke, d }) => (
+              <path
+                key={stroke.id}
+                d={d}
+                fill="none"
+                stroke={stroke.color}
+                strokeWidth={stroke.width}
+                strokeOpacity={stroke.opacity}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))}
+          </svg>
+        </ViewportPortal>
+      )}
       <svg
         ref={svgRef}
+        data-flowforge-live-strokes="true"
         aria-hidden={!capturesInput}
         className={cn(
           // z-[4] keeps drawings above nodes but below React Flow's controls and minimap.
@@ -314,6 +345,7 @@ export function FreehandCanvasOverlay({
 
       {isDrawingTool && (
         <div
+          data-export-ignore="true"
           role="toolbar"
           aria-label="Drawing tools"
           className="pointer-events-auto absolute left-1/2 top-3 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border bg-background/95 px-2.5 py-1 text-xs shadow-lg backdrop-blur"

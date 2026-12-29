@@ -111,9 +111,10 @@ describe('graph store', () => {
     expect(store.getState().edges).toHaveLength(1);
   });
 
-  it('refuses self-loops and duplicate connections', () => {
+  it('allows one self-loop and refuses duplicate connections', () => {
     const first = store.getState().addNode({ position: { x: 0, y: 0 } })?.id as string;
     const second = store.getState().addNode({ position: { x: 0, y: 0 } })?.id as string;
+    expect(store.getState().addEdge({ source: first, target: first })).not.toBeNull();
     expect(store.getState().addEdge({ source: first, target: first })).toBeNull();
     expect(store.getState().addEdge({ source: first, target: second })).not.toBeNull();
     expect(store.getState().addEdge({ source: first, target: second })).toBeNull();

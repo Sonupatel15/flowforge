@@ -6,18 +6,58 @@ export interface NodeBox {
   y: number;
   width: number;
   height: number;
+  /** Node shape; circles, diamonds and hexagons get endpoints on their real outline. */
+  shape?: string;
 }
 
+/** Shapes whose outline is not their bounding rectangle. */
+const OUTLINED_SHAPES = new Set(['circle', 'diamond', 'hexagon']);
+
 function boxOf(node: InternalNode): NodeBox {
+  const shape = (node.data as { role?: { shape?: string } } | undefined)?.role?.shape;
   return {
     x: node.internals.positionAbsolute.x,
     y: node.internals.positionAbsolute.y,
     width: node.measured.width ?? 0,
     height: node.measured.height ?? 0,
+    ...(shape && OUTLINED_SHAPES.has(shape) ? { shape } : {}),
   };
 }
 
-/** Point where the line from the centre of `from` towards the centre of `to` leaves `from`'s box. */
+/** Same inset as the hexagon drawn in RoleNodeCard. */
+function hexagonInset(width: number): number {
+  return Math.min(26, width * 0.14);
+}
+
+/**
+ * Distance factor t so that centre + t·(dx, dy) lies on the shape outline (for a ray from the
+ * centre in direction dx, dy), or null for rectangles.
+ */
+function outlineScale(box: NodeBox, dx: number, dy: number): number | null {
+  const a = box.width / 2;
+  const b = box.height / 2;
+  if (a <= 0 || b <= 0 || (dx === 0 && dy === 0)) return null;
+  const ax = Math.abs(dx);
+  const ay = Math.abs(dy);
+  switch (box.shape) {
+    case 'circle':
+      return 1 / Math.sqrt((dx / a) ** 2 + (dy / b) ** 2);
+    case 'diamond':
+      return 1 / (ax / a + ay / b);
+    case 'hexagon': {
+      // Flat top / bottom edges at |y| = b; slanted sides from (a - inset, b) to (a, 0).
+      const inset = Math.min(hexagonInset(box.width), a);
+      const topScale = ay > 0 ? b / ay : Infinity;
+      // Slanted side: x = a - inset * |y| / b  →  t·ax = a - inset·t·ay / b.
+      const sideScale = 1 / (ax / a + (inset * ay) / (a * b));
+      return Math.min(topScale, sideScale);
+    }
+    default:
+      return null;
+  }
+}
+
+/** Point where the line from the centre of `from` towards the centre of `to` leaves `from`'s outline. */
 function getIntersection(from: NodeBox, to: NodeBox): XYPosition {
   const halfWidth = from.width / 2;
   const halfHeight = from.height / 2;
@@ -25,6 +65,14 @@ function getIntersection(from: NodeBox, to: NodeBox): XYPosition {
   const centerY = from.y + halfHeight;
   const targetX = to.x + to.width / 2;
   const targetY = to.y + to.height / 2;
+
+  const shapeScale = outlineScale(from, targetX - centerX, targetY - centerY);
+  if (shapeScale !== null) {
+    return {
+      x: centerX + shapeScale * (targetX - centerX),
+      y: centerY + shapeScale * (targetY - centerY),
+    };
+  }
 
   const xx1 = (targetX - centerX) / (2 * halfWidth) - (targetY - centerY) / (2 * halfHeight);
   const yy1 = (targetX - centerX) / (2 * halfWidth) + (targetY - centerY) / (2 * halfHeight);
@@ -39,6 +87,13 @@ function getIntersection(from: NodeBox, to: NodeBox): XYPosition {
 }
 
 function getSide(box: NodeBox, point: XYPosition): Position {
+  if (box.shape && OUTLINED_SHAPES.has(box.shape)) {
+    // The point is inside the bounding box, so pick the side from its direction instead.
+    const dx = (point.x - (box.x + box.width / 2)) / (box.width || 1);
+    const dy = (point.y - (box.y + box.height / 2)) / (box.height || 1);
+    if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? Position.Left : Position.Right;
+    return dy < 0 ? Position.Top : Position.Bottom;
+  }
   const tolerance = 1;
   if (point.x <= box.x + tolerance) {
     return Position.Left;

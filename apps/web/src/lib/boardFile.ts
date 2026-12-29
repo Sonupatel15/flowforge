@@ -1,40 +1,175 @@
 import type { Board, BoardExport, CreateBoardInput, WorkbookExport } from '@flowforge/shared';
-import { BoardExportSchema, CreateBoardInputSchema, WorkbookExportSchema } from '@flowforge/shared';
+import {
+  BoardExportSchema,
+  CreateBoardInputSchema,
+  DEFAULT_NODE_ICON,
+  WorkbookExportSchema,
+} from '@flowforge/shared';
 
 import { isExcalidrawFile, parseExcalidrawFile } from './excalidrawInterop';
 
-export function buildBoardExport(
-  board: Pick<Board, 'name' | 'description' | 'stories' | 'comments' | 'nodes' | 'edges'>,
-): BoardExport {
+/** Everything a sheet holds that belongs in a JSON file (ids, timestamps and history excluded). */
+export type BoardExportSource = Pick<
+  Board,
+  'name' | 'description' | 'stories' | 'comments' | 'nodes' | 'edges'
+> &
+  Partial<
+    Pick<
+      Board,
+      | 'id'
+      | 'tabColor'
+      | 'folder'
+      | 'locked'
+      | 'freehandStrokes'
+      | 'customNodeTypes'
+      | 'customEdgeTypes'
+      | 'healthRules'
+      | 'perspectives'
+      | 'decisions'
+      | 'tagStyles'
+      | 'draftOf'
+    >
+  >;
+
+export interface JsonExportOptions {
+  /** Keep pasted images and uploaded logos (base64). Default true. */
+  includeImages?: boolean;
+  /** Keep reviewer comments. Default true. */
+  includeComments?: boolean;
+  /** Keep pen / highlighter drawings. Default true. */
+  includeStrokes?: boolean;
+  /** Export only these nodes (plus the connections, stories and comments between them). */
+  nodeIds?: string[];
+}
+
+function isDataUrl(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value.startsWith('data:');
+}
+
+/** The sheet as a lossless import payload (every field the importer understands). */
+export function boardToExportInput(
+  board: BoardExportSource,
+  options: JsonExportOptions = {},
+): CreateBoardInput {
+  const includeImages = options.includeImages ?? true;
+  const keep = options.nodeIds ? new Set(options.nodeIds) : null;
+  const nodes = keep ? board.nodes.filter((node) => keep.has(node.id)) : board.nodes;
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const edges = board.edges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target));
+  const edgeIds = new Set(edges.map((edge) => edge.id));
+  const targetKept = (targetType: string, targetId: string | null): boolean => {
+    if (targetType === 'node') return nodeIds.has(targetId ?? '');
+    if (targetType === 'edge') return edgeIds.has(targetId ?? '');
+    return true;
+  };
+  const stories = keep
+    ? board.stories
+        .map((story) => ({
+          ...story,
+          steps: story.steps.filter((step) => targetKept(step.targetType, step.targetId)),
+        }))
+        .filter((story) => story.steps.length > 0)
+    : board.stories;
+  const comments =
+    options.includeComments === false
+      ? []
+      : board.comments.filter((comment) => !keep || targetKept(comment.targetType, comment.targetId));
+
+  return {
+    ...(board.id ? { id: board.id } : {}),
+    name: board.name,
+    description: board.description,
+    tabColor: board.tabColor ?? null,
+    folder: board.folder ?? null,
+    locked: board.locked ?? false,
+    freehandStrokes: options.includeStrokes === false || keep ? [] : (board.freehandStrokes ?? []),
+    customNodeTypes: board.customNodeTypes ?? [],
+    customEdgeTypes: board.customEdgeTypes ?? [],
+    healthRules: board.healthRules ?? [],
+    perspectives: board.perspectives ?? [],
+    decisions: keep ? [] : (board.decisions ?? []),
+    tagStyles: board.tagStyles ?? [],
+    ...(board.draftOf ? { draftOf: board.draftOf } : {}),
+    stories,
+    comments,
+    nodes: nodes.map(({ boardId: _boardId, updatedAt: _updatedAt, ...node }) => {
+      if (includeImages) return node;
+      return {
+        ...node,
+        imageUrl: null,
+        icon: isDataUrl(node.icon) ? DEFAULT_NODE_ICON : node.icon,
+      };
+    }),
+    edges: edges.map(({ boardId: _boardId, updatedAt: _updatedAt, ...edge }) => edge),
+  };
+}
+
+export function buildBoardExport(board: BoardExportSource, options?: JsonExportOptions): BoardExport {
   return {
     format: 'flowforge-board',
     version: 1,
     exportedAt: new Date().toISOString(),
-    board: {
-      name: board.name,
-      description: board.description,
-      stories: board.stories,
-      comments: board.comments,
-      nodes: board.nodes.map(({ boardId: _boardId, updatedAt: _updatedAt, ...node }) => node),
-      edges: board.edges.map(({ boardId: _boardId, updatedAt: _updatedAt, ...edge }) => edge),
-    },
+    board: boardToExportInput(board, options),
   };
 }
 
-export function buildWorkbookExport(boards: Board[]): WorkbookExport {
+export function buildWorkbookExport(boards: Board[], options?: JsonExportOptions): WorkbookExport {
   return {
     format: 'flowforge-workbook',
     version: 1,
     exportedAt: new Date().toISOString(),
-    boards: boards.map((board) => ({
-      name: board.name,
-      description: board.description,
-      stories: board.stories,
-      comments: board.comments,
-      nodes: board.nodes.map(({ boardId: _boardId, updatedAt: _updatedAt, ...node }) => node),
-      edges: board.edges.map(({ boardId: _boardId, updatedAt: _updatedAt, ...edge }) => edge),
-    })),
+    boards: boards.map((board) => boardToExportInput(board, { ...options, nodeIds: undefined })),
   };
+}
+
+export interface JsonFileStats {
+  bytes: number;
+  sheets: number;
+  nodes: number;
+  edges: number;
+  stories: number;
+  comments: number;
+  strokes: number;
+  images: number;
+  /** Bytes taken by embedded images and logos (base64 data URLs). */
+  imageBytes: number;
+}
+
+/** Size and contents of a JSON file before it is saved. */
+export function measureJsonFile(text: string, sheets: CreateBoardInput[]): JsonFileStats {
+  const stats: JsonFileStats = {
+    bytes: new TextEncoder().encode(text).length,
+    sheets: sheets.length,
+    nodes: 0,
+    edges: 0,
+    stories: 0,
+    comments: 0,
+    strokes: 0,
+    images: 0,
+    imageBytes: 0,
+  };
+  for (const sheet of sheets) {
+    stats.nodes += sheet.nodes?.length ?? 0;
+    stats.edges += sheet.edges?.length ?? 0;
+    stats.stories += sheet.stories?.length ?? 0;
+    stats.comments += sheet.comments?.length ?? 0;
+    stats.strokes += sheet.freehandStrokes?.length ?? 0;
+    for (const node of sheet.nodes ?? []) {
+      for (const value of [node.imageUrl, node.icon]) {
+        if (isDataUrl(value)) {
+          stats.images += 1;
+          stats.imageBytes += (value as string).length;
+        }
+      }
+    }
+  }
+  return stats;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 /**

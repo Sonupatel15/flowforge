@@ -1,6 +1,8 @@
 import {
   BookOpen,
   Box,
+  Boxes,
+  Camera,
   ChevronDown,
   Circle,
   ClipboardPaste,
@@ -14,11 +16,14 @@ import {
   FileSpreadsheet,
   FileText,
   FolderArchive,
+  FolderOpen,
   HelpCircle,
   ImageDown,
+  Layers,
   LayoutTemplate,
   Link,
   ListOrdered,
+  Lock,
   Monitor,
   Moon,
   MoreHorizontal,
@@ -26,14 +31,18 @@ import {
   Play,
   Presentation,
   Printer,
+  Replace,
+  Save,
   Share2,
   SlidersHorizontal,
   Square,
   Sun,
   Table2,
   Trash2,
+  Unlock,
   Upload,
   UserRound,
+  Video,
   Workflow,
 } from 'lucide-react';
 import { useRef, useState } from 'react';
@@ -55,6 +64,7 @@ import {
 import { Tooltip } from '@/components/ui/tooltip';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
 import {
+  copyCanvasPngToClipboard,
   deleteStory,
   duplicateStory,
   exportBoardCsv,
@@ -65,17 +75,29 @@ import {
   exportBoardMarkdown,
   exportBoardMermaid,
   exportBoardPdf,
+  exportC4PlantUml,
+  exportFramesPdf,
+  exportFramesPptx,
   exportImage,
+  exportNativeSvg,
+  exportStoryPptx,
+  exportStructurizrWorkspace,
   exportWorkbookJson,
   importBoardFile,
+  openLocalJsonFile,
+  openWalkthroughLibrary,
   renameStory,
+  saveToLinkedFile,
   startCyclePreview,
   startPresentation,
+  toggleSheetLock,
 } from '@/lib/actions';
+import { canOpenLocalFiles, useLinkedFileStore } from '@/lib/fileAccess';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
 import { useSessionStore } from '@/lib/session';
 import { exportStory, startStoryRecording } from '@/lib/storyTools';
-import { cn } from '@/lib/utils';
+import { cn, modKeyLabel } from '@/lib/utils';
+import type { CaptureScope } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { type ThemePreference, useUiStore } from '@/store/uiStore';
@@ -133,6 +155,23 @@ function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Elemen
             <Command /> Command palette
             <DropdownMenuShortcut>Ctrl+K</DropdownMenuShortcut>
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setFindReplaceOpen(true)}>
+            <Replace /> Find &amp; replace
+            <DropdownMenuShortcut>Ctrl+H</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().openArchitecturePanel()}>
+            <Boxes /> Architecture (model, views, ADRs, drafts, code)
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() =>
+              useUiStore.getState().setLayersPanelOpen(!useUiStore.getState().layersPanelOpen)
+            }
+          >
+            <Layers /> Layers panel
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => openWalkthroughLibrary()}>
+            <Video /> Recorded walkthroughs…
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => useUiStore.getState().setAnalysisOpen(true)}>
             <Table2 /> Analyze inputs &amp; outputs
           </DropdownMenuItem>
@@ -168,6 +207,121 @@ function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Elemen
       </DropdownMenu>
       <NamePromptDialog open={nameDialogOpen} onOpenChange={setNameDialogOpen} />
     </>
+  );
+}
+
+/** Lock / unlock the whole sheet; while locked a pill says so and offers Unlock. */
+function SheetLockControl(): React.JSX.Element {
+  const boardLocked = useGraphStore((state) => state.boardLocked);
+  if (boardLocked) {
+    return (
+      <Tooltip content="This sheet is locked" description={`Editing is off for everyone. Unlock with ${modKeyLabel}+Shift+L.`}>
+        <button
+          type="button"
+          onClick={() => void toggleSheetLock()}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
+        >
+          <Lock className="size-3" aria-hidden /> Locked
+          <span className="font-normal underline">Unlock</span>
+        </button>
+      </Tooltip>
+    );
+  }
+  return (
+    <Tooltip content="Lock sheet" description={`Stop accidental edits on this sheet (${modKeyLabel}+Shift+L).`}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="size-8 shrink-0"
+        aria-label="Lock sheet"
+        onClick={() => void toggleSheetLock()}
+      >
+        <Unlock className="size-4" />
+      </Button>
+    </Tooltip>
+  );
+}
+
+/** File name of the local file this sheet saves back to, with an unsaved-changes dot. */
+function LinkedFileIndicator(): React.JSX.Element | null {
+  const boardId = useGraphStore((state) => state.boardId);
+  const linkedBoardId = useLinkedFileStore((state) => state.boardId);
+  const handle = useLinkedFileStore((state) => state.handle);
+  const dirty = useLinkedFileStore((state) => state.dirty);
+  if (!handle || linkedBoardId !== boardId) {
+    return null;
+  }
+  return (
+    <Tooltip
+      content={dirty ? 'Unsaved changes' : 'Saved to local file'}
+      description={`${handle.name} — ${modKeyLabel}+S saves the sheet back to this file.`}
+    >
+      <button
+        type="button"
+        onClick={() => void saveToLinkedFile()}
+        className="inline-flex max-w-[180px] shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
+        <Save className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">{handle.name}</span>
+        {dirty && <span className="size-2 shrink-0 rounded-full bg-amber-500" aria-label="Unsaved changes" />}
+      </button>
+    </Tooltip>
+  );
+}
+
+const SCREENSHOT_SCOPES: Array<{ scope: CaptureScope; label: string }> = [
+  { scope: 'viewport', label: 'Current screen' },
+  { scope: 'diagram', label: 'Entire diagram' },
+  { scope: 'selection', label: 'Selection only' },
+];
+
+/** One-click screenshots: copy or download the visible area, the whole diagram or the selection. */
+function ScreenshotMenu(): React.JSX.Element {
+  const viewMode = useUiStore((state) => state.viewMode);
+  const selectionCount = useGraphStore((state) => state.selection.nodeIds.length);
+  const optionsFor = (scope: CaptureScope) => ({
+    scope,
+    nodeIds: scope === 'selection' ? useGraphStore.getState().selection.nodeIds : undefined,
+  });
+  return (
+    <DropdownMenu>
+      <Tooltip content="Screenshot" description="Copy or download a clean image of the screen, diagram or selection.">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-8 shrink-0"
+            aria-label="Screenshot"
+            disabled={viewMode !== '2d'}
+          >
+            <Camera className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuLabel>Copy to clipboard (PNG)</DropdownMenuLabel>
+        {SCREENSHOT_SCOPES.map((item) => (
+          <DropdownMenuItem
+            key={`copy-${item.scope}`}
+            disabled={item.scope === 'selection' && selectionCount === 0}
+            onSelect={() => void copyCanvasPngToClipboard(optionsFor(item.scope))}
+          >
+            <Copy /> {item.label}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>Download PNG</DropdownMenuLabel>
+        {SCREENSHOT_SCOPES.map((item) => (
+          <DropdownMenuItem
+            key={`download-${item.scope}`}
+            disabled={item.scope === 'selection' && selectionCount === 0}
+            onSelect={() => void exportImage('png', optionsFor(item.scope))}
+          >
+            <ImageDown /> {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -286,6 +440,14 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
                     void exportStory(story.id, 'slides');
                   }}
                 />
+                <StoryRowAction
+                  label={`Export story “${story.name}” as PowerPoint`}
+                  icon={FileDown}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void exportStoryPptx(story.id);
+                  }}
+                />
               </span>
             )}
             {!readOnly && (
@@ -385,6 +547,15 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <ImageDown /> Vector SVG
             {viewMode === '3d' && <DropdownMenuShortcut>2D only</DropdownMenuShortcut>}
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportNativeSvg()}>
+            <ImageDown /> Lightweight SVG (pure vector)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportFramesPptx()} disabled={viewMode === '3d'}>
+            <Presentation /> Frames as PowerPoint (.pptx)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportFramesPdf()} disabled={viewMode === '3d'}>
+            <FileDown /> Frames as PDF deck
+          </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Diagram tools (Excalidraw / Draw.io / Mermaid)</DropdownMenuLabel>
           <DropdownMenuItem onSelect={exportBoardExcalidraw}>
@@ -395,6 +566,12 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={exportBoardMermaid}>
             <FileCode2 /> Export as Mermaid (.mmd)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportStructurizrWorkspace()}>
+            <FileCode2 /> Structurizr DSL, all sheets (.dsl)
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportC4PlantUml()}>
+            <FileCode2 /> C4-PlantUML (.puml)
           </DropdownMenuItem>
           {!readOnly && (
             <>
@@ -422,15 +599,24 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Sheets &amp; Workbook</DropdownMenuLabel>
-          <DropdownMenuItem onSelect={exportBoardJson}>
-            <FileJson /> Export current sheet (.flowforge.json)
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setJsonExportOpen(true)}>
+            <Save /> Save sheet as JSON… (location, size, options)
+            <DropdownMenuShortcut>{modKeyLabel}+S</DropdownMenuShortcut>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void exportBoardJson()}>
+            <FileJson /> Quick download current sheet (.flowforge.json)
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => void exportWorkbookJson()}>
             <FolderArchive /> Export all sheets workbook (.json)
           </DropdownMenuItem>
           {!readOnly && (
             <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-              <Upload /> Import (.flowforge.json / .excalidraw / .drawio / .mmd)…
+              <Upload /> Import (.flowforge.json / .excalidraw / .drawio / .mmd / PNG·SVG with diagram)…
+            </DropdownMenuItem>
+          )}
+          {!readOnly && canOpenLocalFiles() && (
+            <DropdownMenuItem onSelect={() => void openLocalJsonFile()}>
+              <FolderOpen /> Open local file (saves back with {modKeyLabel}+S)…
             </DropdownMenuItem>
           )}
           {!readOnly && (
@@ -452,7 +638,7 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
       <input
         ref={fileInputRef}
         type="file"
-        accept="application/json,.json,.excalidraw,.drawio,.xml,.mmd,.mermaid,.tf,.puml,.plantuml,.iuml,.dsl"
+        accept="application/json,.json,.excalidraw,.drawio,.xml,.mmd,.mermaid,.tf,.puml,.plantuml,.iuml,.dsl,.png,.svg"
         className="hidden"
         aria-hidden
         onChange={(event) => {
@@ -488,6 +674,8 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
             <Eye className="size-3" /> {canCommentOnly ? 'View & comment' : 'View only'}
           </Badge>
         )}
+        {!readOnly && <SheetLockControl />}
+        <LinkedFileIndicator />
       </div>
 
       {/* Center: Search */}
@@ -502,6 +690,7 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
         <AppConnectivity />
         <VotingSessionControl readOnly={readOnly} />
         <WorkshopTimer />
+        <ScreenshotMenu />
         <ViewToggle />
         <PresentMenu readOnly={readOnly} />
         <ExportMenu readOnly={readOnly} />

@@ -8,12 +8,17 @@ import {
   type NodeShape,
 } from '@flowforge/shared';
 import {
+  ArrowDownWideNarrow,
+  ArrowRightLeft,
   Camera,
   Copy,
+  Grid2x2Check,
   Group,
   ListX,
   Lock,
+  Orbit,
   PanelRightOpen,
+  RectangleHorizontal,
   Trash2,
   Ungroup,
   Unlock,
@@ -27,6 +32,10 @@ import {
   copyCanvasPngToClipboard,
   deleteSelection,
   duplicateSelection,
+  runAutoLayout,
+  runPackLayout,
+  runRadialLayout,
+  runTidyUp,
   toggleMyReaction,
 } from '@/lib/actions';
 import { describeReactors } from '@/lib/reactions';
@@ -65,6 +74,9 @@ export function FloatingSelectionToolbar({
 
   const first = selectedNodes[0];
   const anyLocked = selectedNodes.some((n) => n.locked);
+  // Locked items keep their style; quick-style changes apply to the unlocked ones only.
+  const editableIds = selectedNodes.filter((n) => !n.locked).map((n) => n.id);
+  const allLocked = editableIds.length === 0;
   const anyGrouped = selectedNodes.some((n) => Boolean(n.groupId));
 
   return (
@@ -86,8 +98,9 @@ export function FloatingSelectionToolbar({
             type="button"
             aria-label={`Colour ${colorName(hex)}`}
             aria-pressed={selectedNodes.every((n) => n.color === hex)}
-            onClick={() => useGraphStore.getState().bulkUpdateNodes(selection.nodeIds, { color: hex })}
-            className="size-4 rounded-full border border-black/15 transition-transform hover:scale-125"
+            disabled={allLocked}
+            onClick={() => useGraphStore.getState().bulkUpdateNodes(editableIds, { color: hex })}
+            className="size-4 rounded-full border border-black/15 transition-transform hover:scale-125 disabled:opacity-40"
             style={{ backgroundColor: hex }}
           />
         ))}
@@ -98,11 +111,12 @@ export function FloatingSelectionToolbar({
       {/* Quick shape switcher */}
       <select
         aria-label="Change shape"
+        disabled={allLocked}
         value={first.shape ?? 'card'}
         onChange={(e) => {
           const nextShape = e.target.value as NodeShape;
           const meta = NODE_SHAPE_META[nextShape];
-          useGraphStore.getState().bulkUpdateNodes(selection.nodeIds, {
+          useGraphStore.getState().bulkUpdateNodes(editableIds, {
             shape: nextShape,
             width: meta.defaultWidth,
             height: nextShape === 'card' ? null : meta.defaultHeight,
@@ -120,11 +134,12 @@ export function FloatingSelectionToolbar({
       {/* Quick font style & size (Excalidraw typography) */}
       <select
         aria-label="Change font style"
+        disabled={allLocked}
         value={first.fontFamily ?? 'sans'}
         onChange={(e) =>
           useGraphStore
             .getState()
-            .bulkUpdateNodes(selection.nodeIds, { fontFamily: e.target.value as FontFamily })
+            .bulkUpdateNodes(editableIds, { fontFamily: e.target.value as FontFamily })
         }
         className="h-6 rounded bg-muted px-1.5 text-[11px] font-medium text-foreground outline-none"
       >
@@ -137,11 +152,12 @@ export function FloatingSelectionToolbar({
 
       <select
         aria-label="Change text size"
+        disabled={allLocked}
         value={first.fontSize ?? 'md'}
         onChange={(e) =>
           useGraphStore
             .getState()
-            .bulkUpdateNodes(selection.nodeIds, { fontSize: e.target.value as FontSize })
+            .bulkUpdateNodes(editableIds, { fontSize: e.target.value as FontSize })
         }
         className="h-6 rounded bg-muted px-1 text-[11px] font-medium uppercase text-foreground outline-none"
       >
@@ -247,7 +263,48 @@ export function FloatingSelectionToolbar({
         </Tooltip>
       )}
 
-      <Tooltip content={anyLocked ? 'Unlock' : 'Lock position'}>
+      {/* Arrange only the selection (locked items stay put) */}
+      {selectedNodes.length >= 2 && (
+        <>
+          <Tooltip content="Tidy selection (Alt+T)" description="Snap to the grid and even out the gaps.">
+            <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => runTidyUp('selection')} aria-label="Tidy selection">
+              <Grid2x2Check className="size-3.5" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Auto-layout selection top-down">
+            <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => runAutoLayout('TB', 'selection')} aria-label="Auto-layout selection top-down">
+              <ArrowDownWideNarrow className="size-3.5" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Auto-layout selection left-right">
+            <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => runAutoLayout('LR', 'selection')} aria-label="Auto-layout selection left-right">
+              <ArrowRightLeft className="size-3.5" />
+            </Button>
+          </Tooltip>
+          <Tooltip content="Pack selection into a compact grid">
+            <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => runPackLayout('screen', 'selection')} aria-label="Pack selection">
+              <RectangleHorizontal className="size-3.5" />
+            </Button>
+          </Tooltip>
+          <Tooltip
+            content="Radial layout of the selection"
+            description="Hub in the middle, each hop on a ring around it."
+          >
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="size-7"
+              onClick={() => runRadialLayout('selection')}
+              aria-label="Radial layout of the selection"
+            >
+              <Orbit className="size-3.5" />
+            </Button>
+          </Tooltip>
+          <div className="h-4 w-px bg-border" aria-hidden />
+        </>
+      )}
+
+      <Tooltip content={anyLocked ? 'Unlock' : 'Lock (no moving or editing)'}>
         <Button
           variant="ghost"
           size="icon-sm"
@@ -259,12 +316,14 @@ export function FloatingSelectionToolbar({
         </Button>
       </Tooltip>
 
-      <Tooltip content="Copy canvas as PNG to clipboard">
+      <Tooltip content="Copy selection as PNG to clipboard">
         <Button
           variant="ghost"
           size="icon-sm"
           className="size-7"
-          onClick={() => void copyCanvasPngToClipboard()}
+          onClick={() =>
+            void copyCanvasPngToClipboard({ scope: 'selection', nodeIds: selection.nodeIds })
+          }
           aria-label="Copy as PNG"
         >
           <Camera className="size-3.5" />
@@ -288,6 +347,7 @@ export function FloatingSelectionToolbar({
           variant="ghost"
           size="icon-sm"
           className="size-7 text-destructive hover:text-destructive"
+          disabled={allLocked}
           onClick={deleteSelection}
           aria-label={selectedNodes.length === 1 ? 'Delete' : `Delete ${selectedNodes.length} selected items`}
         >
