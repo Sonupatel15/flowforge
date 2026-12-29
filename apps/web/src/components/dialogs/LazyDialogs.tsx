@@ -19,6 +19,15 @@ const ArchitectureLintDialog = lazy(() =>
 const ExportDialog = lazy(() =>
   import('./ExportDialog').then((m) => ({ default: m.ExportDialog })),
 );
+const JsonExportDialog = lazy(() =>
+  import('./JsonExportDialog').then((m) => ({ default: m.JsonExportDialog })),
+);
+const QuickInsertDialog = lazy(() =>
+  import('./QuickInsertDialog').then((m) => ({ default: m.QuickInsertDialog })),
+);
+const FindReplaceDialog = lazy(() =>
+  import('./FindReplaceDialog').then((m) => ({ default: m.FindReplaceDialog })),
+);
 const loadCommandPalette = () =>
   import('./CommandPaletteDialog').then((m) => ({ default: m.CommandPaletteDialog }));
 const CommandPaletteDialog = lazy(loadCommandPalette);
@@ -80,6 +89,9 @@ export function LazyDialogs({ readOnly }: { readOnly: boolean }): React.JSX.Elem
       analysisOpen: state.analysisOpen,
       architectureLintOpen: state.architectureLintOpen,
       exportDialogOpen: state.exportDialogOpen,
+      jsonExportOpen: state.jsonExportOpen,
+      findReplaceOpen: state.findReplaceOpen,
+      quickInsertOpen: state.quickInsertOpen,
       commandPaletteOpen: state.commandPaletteOpen,
       versionHistoryOpen: state.versionHistoryOpen,
       infraImportOpen: state.infraImportOpen,
@@ -124,6 +136,19 @@ export function LazyDialogs({ readOnly }: { readOnly: boolean }): React.JSX.Elem
       </WhenOpened>
       <WhenOpened open={ui.exportDialogOpen}>
         <ExportDialog />
+      </WhenOpened>
+      <WhenOpened open={ui.jsonExportOpen}>
+        <JsonExportDialog />
+      </WhenOpened>
+      <WhenOpened open={ui.quickInsertOpen}>
+        <QuickInsertDialog
+          open={ui.quickInsertOpen}
+          onOpenChange={(open) => useUiStore.getState().setQuickInsertOpen(open)}
+          readOnly={readOnly}
+        />
+      </WhenOpened>
+      <WhenOpened open={ui.findReplaceOpen}>
+        <FindReplaceDialog readOnly={readOnly} />
       </WhenOpened>
       <WhenOpened open={ui.commandPaletteOpen}>
         <CommandPaletteDialog readOnly={readOnly} />

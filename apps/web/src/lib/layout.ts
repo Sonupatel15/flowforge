@@ -156,15 +156,81 @@ function clusterTargets(
   return targets;
 }
 
+export interface TidyOptions {
+  /**
+   * Rows / columns of 3+ items whose gaps are already nearly even get exactly even gaps (the
+   * first item stays put, so a tidied selection does not drift).
+   */
+  equalizeSpacing?: boolean;
+  /** Items in one row / column that overlap are pushed apart to leave at least this gap. */
+  minGap?: number;
+}
+
+interface TidyBox {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Gaps count as "nearly even" when they differ by at most this much (or half the average gap). */
+const EVEN_GAP_TOLERANCE = 48;
+
+/** Evens out the gaps of one line of boxes sorted along `axis` (mutates the boxes). */
+function equalizeLine(line: TidyBox[], axis: 'x' | 'y', grid: number): void {
+  if (line.length < 3) return;
+  const size = axis === 'x' ? 'width' : 'height';
+  const gaps = line.slice(1).map((box, index) => box[axis] - (line[index][axis] + line[index][size]));
+  if (gaps.some((gap) => gap < 0)) return;
+  const average = gaps.reduce((sum, gap) => sum + gap, 0) / gaps.length;
+  const spread = Math.max(...gaps) - Math.min(...gaps);
+  if (spread === 0 || spread > Math.max(EVEN_GAP_TOLERANCE, average / 2)) return;
+  const gap = Math.max(grid, snapTo(average, grid));
+  let cursor = line[0][axis] + line[0][size] + gap;
+  for (const box of line.slice(1)) {
+    box[axis] = Math.round(cursor);
+    cursor += box[size] + gap;
+  }
+}
+
+/** Pushes overlapping boxes of one line apart along `axis` (mutates the boxes). */
+function separateLine(line: TidyBox[], axis: 'x' | 'y', minGap: number): void {
+  const size = axis === 'x' ? 'width' : 'height';
+  for (let index = 1; index < line.length; index += 1) {
+    const previous = line[index - 1];
+    const box = line[index];
+    if (box[axis] < previous[axis] + previous[size]) {
+      box[axis] = Math.round(previous[axis] + previous[size] + minGap);
+    }
+  }
+}
+
+/** Boxes grouped by a shared target (row centre or column centre), each group sorted along `axis`. */
+function linesOf(boxes: TidyBox[], targets: Map<string, number>, axis: 'x' | 'y'): TidyBox[][] {
+  const groups = new Map<number, TidyBox[]>();
+  for (const box of boxes) {
+    const target = targets.get(box.id);
+    if (target === undefined) continue;
+    groups.set(target, [...(groups.get(target) ?? []), box]);
+  }
+  return [...groups.values()]
+    .filter((line) => line.length >= 2)
+    .map((line) => [...line].sort((a, b) => a[axis] - b[axis]));
+}
+
 /**
  * Tidy up: items whose centres almost line up are put on one shared row / column, and every
  * centre lands on the canvas grid. Items move at most a few dozen pixels; only moved ones return.
+ * With `options`, nearly-even rows / columns also get exactly even gaps and overlapping items in a
+ * row / column are pushed apart.
  */
 export function computeTidyPositions(
   nodes: RoleNode[],
   sizes: Map<string, NodeSize> = new Map(),
   grid = TIDY_GRID,
   threshold = TIDY_THRESHOLD,
+  options: TidyOptions = {},
 ): Record<string, Position> {
   const boxes = nodes.map((node) => ({
     node,
@@ -180,13 +246,31 @@ export function computeTidyPositions(
     threshold,
     grid,
   );
-  const positions: Record<string, Position> = {};
-  for (const box of boxes) {
+  const tidied: TidyBox[] = boxes.map((box) => {
     const centerX = columns.get(box.node.id) ?? box.node.position.x + box.width / 2;
     const centerY = rows.get(box.node.id) ?? box.node.position.y + box.height / 2;
-    const next = { x: Math.round(centerX - box.width / 2), y: Math.round(centerY - box.height / 2) };
+    return {
+      id: box.node.id,
+      x: Math.round(centerX - box.width / 2),
+      y: Math.round(centerY - box.height / 2),
+      width: box.width,
+      height: box.height,
+    };
+  });
+  if (options.equalizeSpacing) {
+    for (const line of linesOf(tidied, rows, 'x')) equalizeLine(line, 'x', grid);
+    for (const line of linesOf(tidied, columns, 'y')) equalizeLine(line, 'y', grid);
+  }
+  if (options.minGap !== undefined) {
+    for (const line of linesOf(tidied, rows, 'x')) separateLine(line, 'x', options.minGap);
+    for (const line of linesOf(tidied, columns, 'y')) separateLine(line, 'y', options.minGap);
+  }
+  const tidiedById = new Map(tidied.map((box) => [box.id, box]));
+  const positions: Record<string, Position> = {};
+  for (const box of boxes) {
+    const next = tidiedById.get(box.node.id) as TidyBox;
     if (next.x !== box.node.position.x || next.y !== box.node.position.y) {
-      positions[box.node.id] = next;
+      positions[box.node.id] = { x: next.x, y: next.y };
     }
   }
   return positions;

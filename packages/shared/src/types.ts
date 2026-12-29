@@ -14,6 +14,7 @@ import type {
   CreateNodeInputSchema,
   CustomEdgeTypeSchema,
   CustomNodeTypeSchema,
+  DecisionRecordSchema,
   EdgeAnchorSchema,
   EdgeDirectionSchema,
   EdgeRoutingSchema,
@@ -26,6 +27,7 @@ import type {
   HealthRuleSchema,
   NodeCategorySchema,
   NodeShapeSchema,
+  PerspectiveSchema,
   PositionSchema,
   PresenceMessageSchema,
   PresencePeerSchema,
@@ -36,6 +38,7 @@ import type {
   StrokeStyleSchema,
   SystemMetaSchema,
   TableColumnSchema,
+  TagStyleSchema,
   TextAlignSchema,
   UpdateBoardInputSchema,
   UpdateCommentInputSchema,
@@ -66,6 +69,9 @@ export type AnchorSide = EdgeAnchor['side'];
 export type CustomNodeType = z.infer<typeof CustomNodeTypeSchema>;
 export type CustomEdgeType = z.infer<typeof CustomEdgeTypeSchema>;
 export type HealthRule = z.infer<typeof HealthRuleSchema>;
+export type Perspective = z.infer<typeof PerspectiveSchema>;
+export type DecisionRecord = z.infer<typeof DecisionRecordSchema>;
+export type TagStyle = z.infer<typeof TagStyleSchema>;
 
 export type RoleNode = z.infer<typeof RoleNodeSchema>;
 export type ConnectionEdge = z.infer<typeof ConnectionEdgeSchema>;

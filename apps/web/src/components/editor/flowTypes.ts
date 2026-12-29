@@ -16,6 +16,8 @@ export interface ConnectionEdgeData extends Record<string, unknown> {
   dimmed: boolean;
   readOnly?: boolean;
   broken?: boolean;
+  /** ±1 when another connection runs the opposite way between the same two cards; else 0. */
+  parallelSide?: number;
 }
 
 export type RoleFlowNode = Node<RoleNodeData, 'role'>;

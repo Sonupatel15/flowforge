@@ -9,16 +9,18 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Eraser,
+  Lock,
   PanelRightOpen,
   Repeat,
   RotateCcw,
   Trash2,
+  Unlock,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
 import { colorName, handleToolbarKeyDown } from '@/lib/a11y';
-import { deleteSelection, swapEdgeDirection } from '@/lib/actions';
+import { deleteSelection, swapEdgeDirection, toggleEdgeLock } from '@/lib/actions';
 import { EDGE_ROUTING_DESCRIPTIONS, EDGE_ROUTING_LABELS } from '@/lib/edgeRouting';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
@@ -61,6 +63,8 @@ export function FloatingConnectionToolbar({
   const anyBent = selected.some((edge) => edge.controlPoint);
   const anyWaypoints = selected.some((edge) => (edge.waypoints?.length ?? 0) > 0);
   const twoWay = first.direction === 'two-way';
+  // Locked lines ignore style changes, so the style controls rest until they are unlocked.
+  const allLocked = selected.every((edge) => edge.locked);
 
   function apply(patch: UpdateEdgeInput): void {
     useGraphStore.getState().bulkUpdateEdges(
@@ -86,6 +90,7 @@ export function FloatingConnectionToolbar({
         aria-label="Line shape"
         title="Line shape"
         value={first.routing ?? ''}
+        disabled={allLocked}
         onChange={(event) =>
           apply({
             routing: (event.target.value || null) as EdgeRouting | null,
@@ -108,6 +113,7 @@ export function FloatingConnectionToolbar({
         aria-label="Line style"
         title="Line style"
         value={first.style}
+        disabled={allLocked}
         onChange={(event) => apply({ style: event.target.value as EdgeStyle })}
         className={SELECT_CLASS}
       >
@@ -127,9 +133,10 @@ export function FloatingConnectionToolbar({
             type="button"
             aria-label={`Line colour ${colorName(hex)}`}
             aria-pressed={first.color === hex}
+            disabled={allLocked}
             onClick={() => apply({ color: hex })}
             className={cn(
-              'size-4 rounded-full border border-black/15 transition-transform hover:scale-125',
+              'size-4 rounded-full border border-black/15 transition-transform hover:scale-125 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100',
               first.color === hex && 'ring-2 ring-primary ring-offset-1 ring-offset-background',
             )}
             style={{ backgroundColor: hex }}
@@ -140,7 +147,7 @@ export function FloatingConnectionToolbar({
             variant="ghost"
             size="icon-sm"
             className="size-6"
-            disabled={selected.every((edge) => !edge.color)}
+            disabled={allLocked || selected.every((edge) => !edge.color)}
             onClick={() => apply({ color: null })}
             aria-label="Reset line colour"
           >
@@ -156,6 +163,7 @@ export function FloatingConnectionToolbar({
           variant="ghost"
           size="icon-sm"
           className="size-7"
+          disabled={allLocked}
           onClick={() => apply({ direction: twoWay ? 'one-way' : 'two-way' })}
           aria-label={twoWay ? 'Make one-way' : 'Make two-way'}
         >
@@ -168,6 +176,7 @@ export function FloatingConnectionToolbar({
             variant="ghost"
             size="icon-sm"
             className="size-7"
+            disabled={allLocked}
             onClick={() => swapEdgeDirection(first.id)}
             aria-label="Swap direction"
           >
@@ -181,6 +190,7 @@ export function FloatingConnectionToolbar({
             variant="ghost"
             size="icon-sm"
             className="size-7"
+            disabled={allLocked}
             onClick={() => apply({ controlPoint: null })}
             aria-label="Reset custom bend"
           >
@@ -195,6 +205,7 @@ export function FloatingConnectionToolbar({
             variant="ghost"
             size="icon-sm"
             className="size-7"
+            disabled={allLocked}
             onClick={() => apply({ waypoints: null })}
             aria-label="Clear bend points"
           >
@@ -205,6 +216,18 @@ export function FloatingConnectionToolbar({
 
       <div className="h-4 w-px bg-border" aria-hidden />
 
+      <Tooltip content={allLocked ? 'Unlock' : 'Lock (no editing, re-routing or deleting)'}>
+        <Button
+          variant={allLocked ? 'secondary' : 'ghost'}
+          size="icon-sm"
+          className="size-7"
+          onClick={() => toggleEdgeLock(selected.map((edge) => edge.id))}
+          aria-label={allLocked ? 'Unlock connection' : 'Lock connection'}
+          aria-pressed={allLocked}
+        >
+          {allLocked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}
+        </Button>
+      </Tooltip>
       {single && (
         <Tooltip content="Open connection details">
           <Button
@@ -223,6 +246,7 @@ export function FloatingConnectionToolbar({
           variant="ghost"
           size="icon-sm"
           className="size-7 text-destructive hover:text-destructive"
+          disabled={allLocked}
           onClick={deleteSelection}
           aria-label={single ? 'Delete connection' : `Delete ${selected.length} connections`}
         >

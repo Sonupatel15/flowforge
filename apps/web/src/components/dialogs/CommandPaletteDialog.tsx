@@ -4,27 +4,39 @@ import {
   ArrowDownWideNarrow,
   ArrowRightLeft,
   Boxes,
+  Camera,
   Contrast,
   Download,
   Eye,
   FileCode2,
+  FileJson,
+  FolderOpen,
   GitCompare,
   Grid2x2Check,
   History,
+  Layers,
   LayoutTemplate,
   Link,
   ListTree,
+  Lock,
   Maximize,
   Moon,
+  Orbit,
+  Paintbrush,
   PenTool,
   Plus,
+  Presentation,
   RectangleHorizontal,
+  Replace,
   Route,
+  Rows3,
   Scaling,
   Search,
   ShieldAlert,
   Sparkles,
   Square as SquareIcon,
+  Unlock,
+  Video,
 } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -40,21 +52,40 @@ import {
 import { Input } from '@/components/ui/input';
 import {
   addStencilNode,
+  copyCanvasPngToClipboard,
+  copyStyle,
   createBoard,
   exportBoardExcalidraw,
+  exportC4PlantUml,
+  exportFramesPdf,
+  exportFramesPptx,
+  exportNativeSvg,
+  exportStructurizrWorkspace,
   makeSameSize,
+  openLocalJsonFile,
+  openWalkthroughLibrary,
+  pasteStyle,
   rerouteAllConnections,
   revealNode,
   runAutoLayout,
   runPackLayout,
+  runRadialLayout,
+  runSwimlaneLayout,
   runTidyUp,
+  startFramePresentation,
+  startWalkthroughRecording,
+  toggleEdgeLock,
+  toggleSheetLock,
+  unlockAllNodes,
 } from '@/lib/actions';
 import { api } from '@/lib/api';
+import { canOpenLocalFiles } from '@/lib/fileAccess';
 import { navigateToBoard } from '@/lib/router';
 import { SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
-import { cn, nextSheetName } from '@/lib/utils';
+import { cn, modKeyLabel, nextSheetName } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
+import { useModelViewStore } from '@/store/modelViewStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
 import { useViewAidsStore } from '@/store/viewAidsStore';
@@ -125,6 +156,9 @@ function CommandPaletteBody({
 }): React.JSX.Element {
   const boardId = useGraphStore((state) => state.boardId);
   const nodes = useGraphStore((state) => state.nodes);
+  // A locked sheet hides editing commands; only the route's read-only mode hides the lock toggle.
+  const boardLocked = useGraphStore((state) => state.boardLocked);
+  const editLocked = readOnly || boardLocked;
   const [allBoards, setAllBoards] = useState<Board[]>([]);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -147,7 +181,126 @@ function CommandPaletteBody({
 
   const items = useMemo<CommandItem[]>(() => {
     const actions: CommandItem[] = [
-      ...(!readOnly
+      {
+        id: 'act-arch-model',
+        label: 'Model elements catalogue (shared across sheets)',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('model'),
+      },
+      {
+        id: 'act-arch-perspectives',
+        label: 'Saved perspectives / tag views',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('perspectives'),
+      },
+      {
+        id: 'act-arch-dependencies',
+        label: 'Dependencies of the selected item',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('dependencies'),
+      },
+      {
+        id: 'act-arch-decisions',
+        label: 'Architecture decision records (ADRs)',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('decisions'),
+      },
+      {
+        id: 'act-arch-drafts',
+        label: 'Drafts: branch, compare and merge this sheet',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('drafts'),
+      },
+      {
+        id: 'act-arch-code',
+        label: 'Edit the diagram as code',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('code'),
+      },
+      {
+        id: 'act-arch-styles',
+        label: 'Tag style themes (JSON)',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => useUiStore.getState().openArchitecturePanel('styles'),
+      },
+      {
+        id: 'act-implied-connections',
+        label: 'Show or hide implied connections',
+        hint: 'Architecture',
+        group: 'Action',
+        icon: <Boxes className="size-4" />,
+        run: () => {
+          const view = useModelViewStore.getState();
+          view.setShowImplied(!view.showImplied);
+        },
+      },
+      {
+        id: 'act-layers-panel',
+        label: 'Show or hide the layers panel',
+        hint: 'Layers',
+        group: 'Action',
+        icon: <Layers className="size-4" />,
+        run: () => useUiStore.getState().setLayersPanelOpen(!useUiStore.getState().layersPanelOpen),
+      },
+      ...(!editLocked
+        ? [
+            {
+              id: 'act-quick-insert',
+              label: 'Quick insert…',
+              hint: `${modKeyLabel}+/`,
+              group: 'Action' as const,
+              icon: <Plus className="size-4" />,
+              run: () => useUiStore.getState().setQuickInsertOpen(true),
+            },
+            {
+              id: 'act-layout-radial',
+              label: 'Radial layout (hub in the middle)',
+              hint: 'Select one item to make it the hub',
+              group: 'Action' as const,
+              icon: <Orbit className="size-4" />,
+              run: () => runRadialLayout(),
+            },
+            {
+              id: 'act-layout-swimlanes-lr',
+              label: 'Arrange inside swimlanes (left → right)',
+              hint: 'Swimlanes',
+              group: 'Action' as const,
+              icon: <Rows3 className="size-4" />,
+              run: () => runSwimlaneLayout('LR'),
+            },
+            {
+              id: 'act-layout-swimlanes-tb',
+              label: 'Arrange inside swimlanes (top → bottom)',
+              hint: 'Swimlanes',
+              group: 'Action' as const,
+              icon: <Rows3 className="size-4" />,
+              run: () => runSwimlaneLayout('TB'),
+            },
+            {
+              id: 'act-lock-edges',
+              label: 'Lock or unlock selected connections',
+              hint: 'Connections',
+              group: 'Action' as const,
+              icon: <Lock className="size-4" />,
+              run: () => toggleEdgeLock(useGraphStore.getState().selection.edgeIds),
+            },
+          ]
+        : []),
+      ...(!editLocked
         ? [
             {
               id: 'act-new-sheet',
@@ -235,8 +388,61 @@ function CommandPaletteBody({
               hint: 'Alt+T',
               group: 'Action' as const,
               icon: <Grid2x2Check className="size-4" />,
-              run: runTidyUp,
+              run: () => runTidyUp('auto'),
             },
+            {
+              id: 'act-tidy-sheet',
+              label: 'Tidy entire sheet (grid + even spacing)',
+              hint: 'Alt+Shift+T',
+              group: 'Action' as const,
+              icon: <Grid2x2Check className="size-4" />,
+              run: () => runTidyUp('sheet'),
+            },
+            {
+              id: 'act-unlock-all',
+              label: 'Unlock all locked items on this sheet',
+              group: 'Action' as const,
+              icon: <Unlock className="size-4" />,
+              run: () => unlockAllNodes(),
+            },
+            {
+              id: 'act-copy-style',
+              label: 'Copy style of the selected item',
+              hint: 'Ctrl+Alt+C',
+              group: 'Action' as const,
+              icon: <Paintbrush className="size-4" />,
+              run: () => copyStyle(),
+            },
+            {
+              id: 'act-paste-style',
+              label: 'Paste style onto the selection',
+              hint: 'Ctrl+Alt+V',
+              group: 'Action' as const,
+              icon: <Paintbrush className="size-4" />,
+              run: () => pasteStyle(),
+            },
+            {
+              id: 'act-tool-lock',
+              label: 'Toggle tool lock (keep the connect tool after each link)',
+              group: 'Action' as const,
+              icon: <Lock className="size-4" />,
+              run: () => {
+                const ui = useUiStore.getState();
+                ui.setToolLock(!ui.toolLock);
+                toast.info(ui.toolLock ? 'Tool lock off' : 'Tool lock on');
+              },
+            },
+            ...(canOpenLocalFiles()
+              ? [
+                  {
+                    id: 'act-open-local',
+                    label: 'Open local file (Ctrl+S saves back)…',
+                    group: 'Action' as const,
+                    icon: <FolderOpen className="size-4" />,
+                    run: () => void openLocalJsonFile(),
+                  },
+                ]
+              : []),
             {
               id: 'act-same-size',
               label: 'Make selected items the same size (match the largest)',
@@ -303,6 +509,115 @@ function CommandPaletteBody({
         group: 'Action',
         icon: <Download className="size-4" />,
         run: () => exportBoardExcalidraw(),
+      },
+      ...(!readOnly
+        ? [
+            {
+              id: 'act-lock-sheet',
+              label: boardLocked ? 'Unlock this sheet' : 'Lock this sheet (stop editing)',
+              hint: 'Ctrl+Shift+L',
+              group: 'Action' as const,
+              icon: <Lock className="size-4" />,
+              run: () => void toggleSheetLock(),
+            },
+          ]
+        : []),
+      {
+        id: 'act-find-replace',
+        label: 'Find & replace…',
+        hint: 'Ctrl+H',
+        group: 'Action',
+        icon: <Replace className="size-4" />,
+        run: () => useUiStore.getState().setFindReplaceOpen(true),
+      },
+      {
+        id: 'act-walkthroughs',
+        label: 'Recorded walkthroughs (voice & camera)…',
+        group: 'Action',
+        icon: <Video className="size-4" />,
+        run: () => openWalkthroughLibrary(),
+      },
+      {
+        id: 'act-record-walkthrough',
+        label: 'Record a walkthrough of this sheet',
+        group: 'Action',
+        icon: <Video className="size-4" />,
+        run: () => startWalkthroughRecording(),
+      },
+      {
+        id: 'act-save-json',
+        label: 'Save as JSON… (location, size, options)',
+        hint: 'Ctrl+S',
+        group: 'Action',
+        icon: <FileJson className="size-4" />,
+        run: () => useUiStore.getState().setJsonExportOpen(true),
+      },
+      {
+        id: 'act-copy-screen',
+        label: 'Copy current screen as PNG',
+        group: 'Action',
+        icon: <Camera className="size-4" />,
+        run: () => void copyCanvasPngToClipboard({ scope: 'viewport' }),
+      },
+      {
+        id: 'act-copy-diagram',
+        label: 'Copy entire diagram as PNG',
+        group: 'Action',
+        icon: <Camera className="size-4" />,
+        run: () => void copyCanvasPngToClipboard({ scope: 'diagram' }),
+      },
+      {
+        id: 'act-native-svg',
+        label: 'Export lightweight SVG (pure vector)',
+        group: 'Action',
+        icon: <Download className="size-4" />,
+        run: () => void exportNativeSvg(),
+      },
+      {
+        id: 'act-frames-pptx',
+        label: 'Export frames as PowerPoint (.pptx)',
+        group: 'Action',
+        icon: <Presentation className="size-4" />,
+        run: () => void exportFramesPptx(),
+      },
+      {
+        id: 'act-frames-pdf',
+        label: 'Export frames as PDF deck',
+        group: 'Action',
+        icon: <Download className="size-4" />,
+        run: () => void exportFramesPdf(),
+      },
+      {
+        id: 'act-structurizr',
+        label: 'Export Structurizr DSL workspace (.dsl)',
+        group: 'Action',
+        icon: <Download className="size-4" />,
+        run: () => void exportStructurizrWorkspace(),
+      },
+      {
+        id: 'act-c4-plantuml',
+        label: 'Export C4-PlantUML (.puml)',
+        group: 'Action',
+        icon: <Download className="size-4" />,
+        run: () => void exportC4PlantUml(),
+      },
+      {
+        id: 'act-present-frames',
+        label: 'Present frames as slides',
+        group: 'Action',
+        icon: <Presentation className="size-4" />,
+        run: () => startFramePresentation(),
+      },
+      {
+        id: 'act-page-guides',
+        label: 'Cycle page guides (none / slide / A4 / Letter)',
+        group: 'Action',
+        icon: <RectangleHorizontal className="size-4" />,
+        run: () => {
+          const ui = useUiStore.getState();
+          const order = ['none', 'slide', 'a4', 'letter'] as const;
+          ui.setPageGuide(order[(order.indexOf(ui.pageGuide) + 1) % order.length]);
+        },
       },
       {
         id: 'act-export-dialog',
@@ -400,7 +715,7 @@ function CommandPaletteBody({
       },
     ];
 
-    const stencils: CommandItem[] = readOnly
+    const stencils: CommandItem[] = editLocked
       ? []
       : SYSTEM_DESIGN_STENCILS.map((stencil) => ({
           id: `stencil-${stencil.id}`,
@@ -434,7 +749,7 @@ function CommandPaletteBody({
       );
 
     return [...actions, ...stencils, ...nodeItems, ...crossSheetItems];
-  }, [allBoards, boardId, nodes, readOnly]);
+  }, [allBoards, boardId, nodes, readOnly, boardLocked, editLocked]);
 
   const visible = useMemo(() => {
     const trimmed = query.trim().toLowerCase();

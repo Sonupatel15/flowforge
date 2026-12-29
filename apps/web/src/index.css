@@ -156,7 +156,8 @@
   height: 14px;
   border: 2.5px solid hsl(var(--card));
   background: hsl(var(--primary));
-  opacity: 0.55;
+  /* Hidden until the card is hovered or selected, or while connecting (clean like Miro). */
+  opacity: 0;
   cursor: crosshair;
   box-shadow: 0 0 0 1px hsl(var(--primary) / 0.35);
   transition:
@@ -182,8 +183,103 @@
   cursor: crosshair;
 }
 
-.flowforge-readonly .react-flow__handle.flowforge-handle {
+.flowforge-readonly .react-flow__handle.flowforge-handle,
+.react-flow__node .flowforge-node-locked .react-flow__handle.flowforge-handle {
   display: none;
+}
+
+/* Editor-only affordances (placeholders, inline add buttons) appear on hover / selection. */
+.flowforge-hover-only {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.react-flow__node:hover .flowforge-hover-only,
+.react-flow__node.selected .flowforge-hover-only,
+.flowforge-hover-only:focus-within {
+  opacity: 1;
+}
+.flowforge-readonly .flowforge-hover-only {
+  display: none;
+}
+
+/* Quick-add "+" buttons around a hovered card (Miro / Lucidchart style). */
+.flowforge-quick-add {
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 150ms ease,
+    transform 150ms ease;
+}
+.react-flow__node:hover .flowforge-quick-add,
+.react-flow__node.selected .flowforge-quick-add {
+  opacity: 0.85;
+  pointer-events: auto;
+}
+.flowforge-quick-add:hover {
+  opacity: 1 !important;
+  transform: scale(1.15);
+}
+.react-flow.dragging .flowforge-quick-add,
+.react-flow.connecting .flowforge-quick-add,
+.flowforge-connect-mode .flowforge-quick-add,
+.flowforge-readonly .flowforge-quick-add {
+  display: none;
+}
+
+/* ---------- Clean export mode (added to the editor while an image is captured) ---------- */
+.flowforge-exporting .react-flow__handle,
+.flowforge-exporting .react-flow__resize-control,
+.flowforge-exporting .flowforge-hover-only,
+.flowforge-exporting .flowforge-editor-only,
+.flowforge-exporting .flowforge-quick-add,
+.flowforge-exporting .flowforge-lock-badge,
+.flowforge-exporting [data-export-ignore='true'],
+.flowforge-export-no-badges .flowforge-comment-badge,
+.flowforge-export-no-badges [data-export-role='lint'] {
+  display: none !important;
+}
+/* Selection rings, glows and focus outlines are editor state, not part of the diagram. */
+.flowforge-exporting * {
+  --tw-ring-shadow: 0 0 #0000 !important;
+  --tw-ring-offset-shadow: 0 0 #0000 !important;
+}
+.flowforge-exporting .react-flow__node.selected > *,
+.flowforge-exporting .react-flow__node:focus-visible > * {
+  filter: none !important;
+}
+.flowforge-exporting .react-flow__node,
+.flowforge-exporting .react-flow__edge {
+  outline: none !important;
+}
+/* Rasterisers handle blur poorly: give labels a solid background and freeze animated dashes. */
+.flowforge-exporting .flowforge-edge-label {
+  backdrop-filter: none !important;
+  background-color: hsl(var(--card)) !important;
+}
+.flowforge-exporting .flowforge-edge-animated {
+  animation: none !important;
+}
+
+/* Light theme forced on part of the page (Export → Theme: Light while the app is dark). */
+.flowforge-theme-light {
+  --background: 0 0% 100%;
+  --foreground: 222 47% 11%;
+  --canvas: 220 25% 97%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+  --primary: 239 84% 60%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 220 14% 95%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 220 14% 95%;
+  --muted-foreground: 220 9% 40%;
+  --accent: 220 14% 93%;
+  --accent-foreground: 222 47% 11%;
+  --border: 220 13% 89%;
+  --input: 220 13% 85%;
+  color: hsl(var(--foreground));
 }
 
 @keyframes flowforge-dash {

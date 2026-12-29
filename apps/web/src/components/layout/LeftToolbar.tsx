@@ -80,12 +80,14 @@ import { LAYOUT_SPACINGS, type LayoutSpacing } from '@/lib/layout';
 import { type StencilItem, SYSTEM_DESIGN_STENCILS } from '@/lib/systemDesignLibrary';
 import { cn, modKeyLabel } from '@/lib/utils';
 import { getViewCommands } from '@/lib/viewCommands';
+import { useCanvasPrefsStore, type WheelMode } from '@/store/canvasPrefsStore';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import {
   type CanvasBackground,
   type EdgeRouting,
   type InfraImportFormat,
+  type PageGuide,
   useUiStore,
 } from '@/store/uiStore';
 import { useEdgeColorResolver, useViewAidsStore } from '@/store/viewAidsStore';
@@ -306,10 +308,32 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
   const setShowEdgeFlow = useUiStore((state) => state.setShowEdgeFlow);
   const showLineBridges = useUiStore((state) => state.showLineBridges);
   const setShowLineBridges = useUiStore((state) => state.setShowLineBridges);
+  const pageGuide = useUiStore((state) => state.pageGuide);
+  const setPageGuide = useUiStore((state) => state.setPageGuide);
+  const toolLock = useUiStore((state) => state.toolLock);
+  const setToolLock = useUiStore((state) => state.setToolLock);
+  const wheelMode = useCanvasPrefsStore((state) => state.wheelMode);
+  const setWheelMode = useCanvasPrefsStore((state) => state.setWheelMode);
+  const wheelModeOptions: Array<{ value: WheelMode; label: string; title: string }> = [
+    { value: 'auto', label: 'Auto', title: 'Default: wheel zooms, drag pans' },
+    { value: 'mouse', label: 'Mouse', title: 'Mouse wheel zooms, drag pans' },
+    {
+      value: 'trackpad',
+      label: 'Trackpad',
+      title: 'Two-finger scroll pans, pinch or Ctrl+scroll zooms',
+    },
+  ];
 
   const routingOptions: Array<{ value: EdgeRouting; label: string }> = EDGE_ROUTINGS.map(
     (value) => ({ value, label: EDGE_ROUTING_LABELS[value] }),
   );
+
+  const pageGuideOptions: Array<{ value: PageGuide; label: string }> = [
+    { value: 'none', label: 'Off' },
+    { value: 'slide', label: '16:9' },
+    { value: 'a4', label: 'A4' },
+    { value: 'letter', label: 'Letter' },
+  ];
 
   const backgroundOptions: Array<{ value: CanvasBackground; label: string }> = [
     { value: 'dots', label: 'Dots' },
@@ -411,6 +435,68 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
           </div>
         </section>
 
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Page guides
+          </h3>
+          <div
+            className="flex rounded-md bg-muted p-0.5"
+            role="radiogroup"
+            aria-label="Page guides"
+            onKeyDown={handleRadioGroupKeyDown}
+          >
+            {pageGuideOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={pageGuide === option.value}
+                tabIndex={pageGuide === option.value ? 0 : -1}
+                onClick={() => setPageGuide(option.value)}
+                className={cn(
+                  'flex-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground transition-colors',
+                  pageGuide === option.value && 'bg-background text-foreground shadow-sm',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Dashed page outlines for planning slides or print. Never exported.
+          </p>
+        </section>
+
+        <section className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Scroll &amp; zoom
+          </h3>
+          <div
+            className="flex rounded-md bg-muted p-0.5"
+            role="radiogroup"
+            aria-label="Scroll and zoom input"
+            onKeyDown={handleRadioGroupKeyDown}
+          >
+            {wheelModeOptions.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={wheelMode === option.value}
+                tabIndex={wheelMode === option.value ? 0 : -1}
+                title={option.title}
+                onClick={() => setWheelMode(option.value)}
+                className={cn(
+                  'flex-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground transition-colors',
+                  wheelMode === option.value && 'bg-background text-foreground shadow-sm',
+                )}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
         <section className="space-y-2.5">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Visibility & placement
@@ -465,6 +551,17 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
               aria-label="Sketch mode"
             />
           </label>
+          {!readOnly && (
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+              <div>
+                <div>Tool lock</div>
+                <div className="text-[11px] text-muted-foreground">
+                  Keep the connect tool active after each link
+                </div>
+              </div>
+              <Switch checked={toolLock} onCheckedChange={setToolLock} aria-label="Tool lock" />
+            </label>
+          )}
           {!readOnly && (
             <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
               <div>

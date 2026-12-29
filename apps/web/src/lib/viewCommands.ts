@@ -8,9 +8,39 @@ export interface CameraViewport {
   zoom: number;
 }
 
+/** What an image export covers: the whole diagram, what is on screen, or the selected items. */
+export type CaptureScope = 'diagram' | 'viewport' | 'selection';
+export type ImageFormat = 'png' | 'svg' | 'jpeg' | 'webp';
+/** Theme the image is rendered in; `current` follows the app. */
+export type ExportTheme = 'current' | 'light' | 'dark';
+
 export interface PngExportOptions {
   scale?: number;
   transparent?: boolean;
+  /** Default `diagram` (full canvas, independent of zoom and scroll). */
+  scope?: CaptureScope;
+  /** Margin around the diagram / selection, in canvas pixels. Default 48. */
+  padding?: number;
+  /** Include the dot / line grid. Default false (clean publication image). */
+  showGrid?: boolean;
+  /** Include reviewer-comment and health-warning badges. Default false. */
+  showBadges?: boolean;
+  theme?: ExportTheme;
+  /** Explicit items for `selection` scope (e.g. a frame and its contents); defaults to the selection. */
+  nodeIds?: string[];
+  /** Store the sheet as editable FlowForge JSON inside the PNG / SVG file. */
+  embedScene?: boolean;
+  /** Keep the version-compare overlay in the picture (Version History → Export diff image). */
+  includeDiffOverlay?: boolean;
+}
+
+export interface CapturedImage {
+  dataUrl: string;
+  /** Output size in pixels (after scaling). */
+  width: number;
+  height: number;
+  /** True when the requested scale was lowered to stay inside the browser's canvas limits. */
+  downscaled: boolean;
 }
 
 /**
@@ -24,14 +54,24 @@ export interface ViewCommands {
   getNewNodePosition: () => Position;
   exportPng: (options?: PngExportOptions) => Promise<void>;
   /** Captures a high-resolution PNG data URL of the current diagram for HTML/PDF reports. */
-  capturePngDataUrl?: () => Promise<string | null>;
+  capturePngDataUrl?: (options?: PngExportOptions) => Promise<string | null>;
+  /** Renders the diagram as an image in any supported format (2D view only). */
+  captureImage?: (format: ImageFormat, options?: PngExportOptions) => Promise<CapturedImage>;
+  /** Size in canvas pixels an export with these options would cover, or null when nothing to export. */
+  measureCapture?: (options?: PngExportOptions) => { width: number; height: number } | null;
   /** Rendered node sizes, used by auto-layout. */
   getNodeSizes: () => Map<string, NodeSize>;
   /** Current 2D camera, so a temporary camera move (e.g. story export) can be undone. */
   getViewport?: () => CameraViewport;
   setViewport?: (viewport: CameraViewport) => void;
+  /** Sets the zoom level (1 = 100%), keeping the centre of the view in place. */
+  zoomTo?: (zoom: number) => void;
+  /** Zooms in (factor > 1) or out (factor < 1) around the centre of the view. */
+  zoomBy?: (factor: number) => void;
+  /** Flow coordinates of the last pointer position over the canvas, if known. */
+  getPointerPosition?: () => Position | null;
   /** `null` when the view cannot export SVG (3D). */
-  exportSvg: ((options?: { transparent?: boolean }) => Promise<void>) | null;
+  exportSvg: ((options?: PngExportOptions) => Promise<void>) | null;
 }
 
 const fallbackCommands: ViewCommands = {

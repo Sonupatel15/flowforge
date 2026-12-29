@@ -8,6 +8,9 @@ import { waypointInsertIndex } from './edgeGeometry';
 
 /** Segments shorter than this get no "+" handle (it would cover the waypoint dots). */
 const MIN_SEGMENT_FOR_ADD = 48;
+/** Middle segments carry a drag handle at their centre, so their "+" sits a quarter of the way in. */
+const MIDDLE_SEGMENT_ADD_FRACTION = 0.25;
+const MIN_MIDDLE_SEGMENT_FOR_ADD = 72;
 
 interface WaypointHandlesProps {
   edgeId: string;
@@ -78,15 +81,23 @@ export function WaypointHandles({
   const addSpots = canAdd
     ? route.slice(1).flatMap((point, index) => {
         const previous = route[index];
-        if (Math.hypot(point.x - previous.x, point.y - previous.y) < MIN_SEGMENT_FOR_ADD) {
+        const middle = index >= 1 && index <= route.length - 3;
+        const length = Math.hypot(point.x - previous.x, point.y - previous.y);
+        if (length < (middle ? MIN_MIDDLE_SEGMENT_FOR_ADD : MIN_SEGMENT_FOR_ADD)) {
           return [];
         }
-        return [{ x: (point.x + previous.x) / 2, y: (point.y + previous.y) / 2 }];
+        const fraction = middle ? MIDDLE_SEGMENT_ADD_FRACTION : 0.5;
+        return [
+          {
+            x: previous.x + (point.x - previous.x) * fraction,
+            y: previous.y + (point.y - previous.y) * fraction,
+          },
+        ];
       })
     : [];
 
   return (
-    <>
+    <div className="contents" data-export-ignore="true">
       {addSpots.map((spot) => (
         <button
           key={`add-${spot.x}-${spot.y}`}
@@ -127,6 +138,6 @@ export function WaypointHandles({
           }}
         />
       ))}
-    </>
+    </div>
   );
 }

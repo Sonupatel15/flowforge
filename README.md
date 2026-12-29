@@ -22,7 +22,7 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
 
 ## Deploy to Cloudflare (Workers + D1)
 
-Signed-out visitors keep using browser storage (IndexedDB) with no backend. Signed-in users (email + password or Google) get cloud sheets in **Cloudflare D1** and can share them by email as *view*, *comment* or *edit*. The Worker in `apps/worker` serves `/api/*`, and everything else is the static web app.
+Signed-out visitors keep using browser storage (IndexedDB) with no backend. Signed-in users (email + password or Google) get cloud sheets in **Cloudflare D1** and can share them by email as _view_, _comment_ or _edit_. The Worker in `apps/worker` serves `/api/*`, and everything else is the static web app.
 
 1. Create the databases with `npx wrangler d1 create flowforge` (production) and `npx wrangler d1 create flowforge-preview` (pull requests), then paste each printed `database_id` into `wrangler.toml`.
 2. In the Cloudflare dashboard, add the secret `MAIL_SENDERS` and the text variable `GOOGLE_CLIENT_ID`.
@@ -117,30 +117,30 @@ Windows Firewall may ask you to allow Node.js the first time – allow it on **p
 
 Run all scripts from the repository root.
 
-| Command          | What it does                                                                                       |
-| ---------------- | -------------------------------------------------------------------------------------------------- |
-| `pnpm install`   | Installs all packages in the monorepo                                                              |
-| `pnpm dev`       | Runs the server (:4000) and the web app (:5173) together; the web app proxies `/api` to the server |
-| `pnpm build`     | Builds the web app (`apps/web/dist`) and the server (`apps/server/dist`)                           |
-| `pnpm start`     | Serves the built web app and the API from Express on :4000                                         |
-| `pnpm seed`      | **Resets the database** and loads the “Org Overview” seed board again                              |
+| Command                         | What it does                                                                                                                                                                                  |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install`                  | Installs all packages in the monorepo                                                                                                                                                         |
+| `pnpm dev`                      | Runs the server (:4000) and the web app (:5173) together; the web app proxies `/api` to the server                                                                                            |
+| `pnpm build`                    | Builds the web app (`apps/web/dist`) and the server (`apps/server/dist`)                                                                                                                      |
+| `pnpm start`                    | Serves the built web app and the API from Express on :4000                                                                                                                                    |
+| `pnpm seed`                     | **Resets the database** and loads the “Org Overview” seed board again                                                                                                                         |
 | `pnpm admin reset-link <email>` | Prints a one-time password-reset link (24 h) for an account, for servers without email. Add `--d1 --url https://your.site` for Cloudflare: it prints the `wrangler d1 execute` command to run |
-| `pnpm lint`      | ESLint for the whole repo                                                                          |
-| `pnpm format`    | Formats everything with Prettier                                                                   |
-| `pnpm typecheck` | Strict TypeScript check of every package                                                           |
-| `pnpm test`      | Unit tests (Vitest) for the shared schemas, the editor store and the API routes (Supertest)        |
+| `pnpm lint`                     | ESLint for the whole repo                                                                                                                                                                     |
+| `pnpm format`                   | Formats everything with Prettier                                                                                                                                                              |
+| `pnpm typecheck`                | Strict TypeScript check of every package                                                                                                                                                      |
+| `pnpm test`                     | Unit tests (Vitest) for the shared schemas, the editor store and the API routes (Supertest)                                                                                                   |
 
 ### Configuration (`.env`)
 
-| Variable  | Default             | Meaning                                                           |
-| --------- | ------------------- | ----------------------------------------------------------------- |
-| `PORT`    | `4000`              | Port of the API server (and of the app after `pnpm build`)        |
-| `DB_PATH` | `./data/flowforge.db` | SQLite file. Relative paths are resolved from the repository root |
-| `GOOGLE_CLIENT_ID` | *(empty)* | Google OAuth Web client ID. Shows "Continue with Google" when set |
-| `MAIL_SENDERS` | *(empty)* | JSON list of Gmail senders for password-reset emails, for example `[{"email":"a@x.org","appPassword":"abcd efgh ijkl mnop","displayName":"FlowForge"}]` |
-| `APP_URL` | request origin | Base URL used in email links |
-| `ALLOW_ANONYMOUS_SHEETS` | `true` | Sheets without an owner work without signing in (the local default) |
-| `AUTH_ENABLED` | `true` | Set to `false` to hide sign-in |
+| Variable                 | Default               | Meaning                                                                                                                                                 |
+| ------------------------ | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                   | `4000`                | Port of the API server (and of the app after `pnpm build`)                                                                                              |
+| `DB_PATH`                | `./data/flowforge.db` | SQLite file. Relative paths are resolved from the repository root                                                                                       |
+| `GOOGLE_CLIENT_ID`       | _(empty)_             | Google OAuth Web client ID. Shows "Continue with Google" when set                                                                                       |
+| `MAIL_SENDERS`           | _(empty)_             | JSON list of Gmail senders for password-reset emails, for example `[{"email":"a@x.org","appPassword":"abcd efgh ijkl mnop","displayName":"FlowForge"}]` |
+| `APP_URL`                | request origin        | Base URL used in email links                                                                                                                            |
+| `ALLOW_ANONYMOUS_SHEETS` | `true`                | Sheets without an owner work without signing in (the local default)                                                                                     |
+| `AUTH_ENABLED`           | `true`                | Set to `false` to hide sign-in                                                                                                                          |
 
 If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `apps/web/vite.config.ts`.
 
@@ -171,6 +171,31 @@ If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `app
 
 Changes save automatically; the panel header shows **Saving… → Saved**.
 
+More editing tools:
+
+- **Quick insert** (**Ctrl + /**) – search shapes, system-design components and your templates, then press Enter.
+- **Tab / Shift + Tab** walks through the roles in flow order; a quick tap on **Space** opens a preview of the selected role.
+- **Layers panel** (More menu or command palette) – items in stacking order, grouped by frame / lane: show or hide, lock, multi-select, drag to change the stacking order.
+- **Linked copies (masters)** – right-click → _Make instance (linked copy)_. Instances follow the master's look and text on the same sheet; _Reset to master_ and _Detach_ are in the same menu.
+- **Connections** – connect a role to itself (_Connect to itself (loop)_), lock a connection (right-click or the Details panel), set **Via** to the role a flow passes through, and drag the middle segment of a right-angled line to move it.
+- **Spacing handles** – select 3 or more roles in a row or column and drag the handle between two of them to change every gap at once.
+- **Radial and swimlane layouts** – right-click the canvas, the selection toolbar or the command palette.
+- **Comment here** – right-click the canvas to pin a comment to a spot.
+- **Scroll & zoom** setting (left toolbar → Canvas options): _Auto_, _Mouse_ (wheel zooms) or _Trackpad_ (two fingers pan, pinch zooms).
+- **Folders in the sheet tabs** collapse into a chip; the open sheet's folder always stays open.
+
+### Architecture panel (model-based work)
+
+Open it from **More → Architecture** or the command palette. Tabs:
+
+- **Model** – roles with the same model element appear once in a catalogue across all sheets. _Make model element_, _Place on this sheet_ and _Sync copies_ keep them in step. A switch shows **implied connections** (frame-to-frame and cross-sheet roll-ups) as dashed lines.
+- **Views** – saved perspectives by tag and category that highlight matches or hide the rest.
+- **Deps** – upstream and downstream dependencies of the selected role (1–3 hops), including flows that pass _via_ it; export as Markdown.
+- **ADRs** – architecture decision records linked to roles and connections; export one or all as Markdown.
+- **Drafts** – branch the sheet into a future-state draft, compare it with the original and merge it back (a checkpoint is saved first).
+- **Code** – the sheet as Mermaid-style flowchart text; edit it and apply the changes as one undo step.
+- **Styles** – a tag-based style theme as JSON: apply it to the sheet, import or export it.
+
 ### Explaining
 
 - **Focus** (details panel or right-click) highlights a role and its direct connections.
@@ -189,8 +214,13 @@ The seed board includes the **Revenue Loss Flow** story.
 ### Sharing, import and export
 
 - **Export → Copy view-only link** gives a link like `/board/<id>?mode=view`. People with the link can look, search, focus and present, but not edit.
-- **Export → Export board as JSON / Import board from JSON** – move boards between machines or keep backups.
-- **Export → Export as PNG / SVG** saves the current view as an image (SVG is available in 2D).
+- **Export → Save sheet as JSON…** – lossless file with a live size preview, name, contents options and (in Chrome / Edge) a folder picker. Keep the sheet linked to the file and **Ctrl + S** saves back to it; the link is remembered after a reload (the browser asks for permission again on the first save). **Open local file…** does the same for an existing file.
+- **Export → Import…** or drag a `.flowforge.json`, `.excalidraw`, `.drawio`, `.mmd` (and more) file onto the canvas. The Import Preview shows size, canvas size and overlaps, and can auto-layout, fit frames and lanes, or merge into the open sheet.
+- **Export → Export Center** – PNG / SVG / JPG / WebP of the **entire diagram**, the **current screen** or the **selection**, with resolution, margin, theme (light / dark), grid and badge options. Exports never include connection dots, selection rings or other editor controls. PNG and SVG can embed the editable diagram: drop the image back onto FlowForge to re-open it. The camera button in the top bar copies or downloads a screenshot in one click.
+- **Slides and code** – Export → _Frames as PowerPoint (.pptx)_ / _Frames as PDF deck_, a story as PowerPoint or a Mermaid / PlantUML sequence diagram (story editor), and _Structurizr DSL_ (all sheets) or _C4-PlantUML_. Image, SVG and report exports carry alt text; _Copy alt text_ is in the Export Center. Version history can export a **diff image**.
+- **Recorded walkthroughs** – More → _Recorded walkthroughs_ (or _Record walkthrough_ in the story editor and while presenting): record your voice and optionally your camera while you step through a story or move around the canvas, then play it back in the app with the canvas following along. Recordings stay in this browser (up to 30 minutes each) and can be downloaded as the media file plus a timeline `.json`.
+- **Find & replace** across the workbook saves a checkpoint on every changed sheet first; the toast offers **Restore**.
+- **Lock** – the padlock in the top bar (or **Ctrl + Shift + L**) locks the whole sheet; single items can be locked from the right-click menu, the Details panel or the Outline.
 - When someone else changes the board you are looking at, it updates automatically and a small notification shows who did it.
 
 ### Keyboard shortcuts
@@ -202,11 +232,22 @@ Press **?** in the app to see them all.
 | `?`                                             | Keyboard help                               |
 | `Ctrl + K` or `/`                               | Search roles                                |
 | `N`                                             | Add a role                                  |
+| `Ctrl + /`                                      | Quick insert                                |
+| `Tab` / `Shift + Tab`                           | Next / previous role in flow order          |
+| `Space` (tap)                                   | Quick preview of the selected role          |
 | `Del` / `Backspace`                             | Delete selection                            |
 | `Ctrl + D`                                      | Duplicate selected roles                    |
 | `Ctrl + Z` / `Ctrl + Y` (or `Ctrl + Shift + Z`) | Undo / redo                                 |
 | `L` / `Shift + L`                               | Auto-layout top-down / left-right           |
+| `Alt + T` / `Alt + Shift + T`                   | Tidy selection / tidy entire sheet          |
+| `Alt` + drag                                    | Drag a copy                                 |
+| `F2`                                            | Rename the selected item                    |
+| `Ctrl + Alt + C` / `Ctrl + Alt + V`             | Copy / paste style                          |
+| `Ctrl + H`                                      | Find & replace                              |
+| `Ctrl + S`                                      | Save to the linked local file               |
+| `Ctrl + Shift + L`                              | Lock / unlock the sheet                     |
 | `F`                                             | Fit everything in view                      |
+| `Shift + 0` / `Shift + 2`                       | Zoom to 100% / zoom to selection            |
 | `G`                                             | Switch between 2D and 3D                    |
 | `P`                                             | Present the first story                     |
 | `→` `Space` / `←`                               | Next / previous step while presenting       |
@@ -251,6 +292,9 @@ The body may also include `nodes`, `edges` and `stories` (same shape as the `boa
 | `icon`        | string          | lucide icon name, e.g. `Handshake`                                    |
 | `position`    | `{ x, y }`      | Position in the 2D editor                                             |
 | `tags`        | string[]        |                                                                       |
+| `modelId`     | string \| null  | Shared model element across sheets (optional)                         |
+| `masterId`    | string \| null  | Master this role mirrors (linked copy, optional)                      |
+| `hidden`      | boolean         | Hidden from the canvas via the Layers panel (optional)                |
 | `createdBy`   | string          | Name entered on first visit                                           |
 | `updatedAt`   | ISO date string | Set by the server                                                     |
 
@@ -268,11 +312,13 @@ The body may also include `nodes`, `edges` and `stories` (same shape as the `boa
 | `type`                   | enum            | `planned-work`, `escalation`, `feedback`, `bug`, `revenue`, `custom` (sets the colour) |
 | `direction`              | enum            | `one-way`, `two-way`                                                                   |
 | `style`                  | enum            | `solid`, `dashed`, `animated`                                                          |
+| `via`                    | role id \| null | Role the flow passes through (optional)                                                |
+| `locked`                 | boolean         | Locked connections cannot be edited or deleted (optional)                              |
 | `createdBy`, `updatedAt` | string          |                                                                                        |
 
 ### Board
 
-`id`, `name`, `description`, `nodes[]`, `edges[]`, `stories[]`, `createdAt`, `updatedAt`.
+`id`, `name`, `description`, `nodes[]`, `edges[]`, `stories[]`, `createdAt`, `updatedAt`, plus optional sheet settings such as `perspectives[]`, `decisions[]` (ADRs), `tagStyles[]` and `draftOf` (the sheet a draft branches from).
 
 A **story** is `{ id, name, steps[] }`; a **step** is `{ id, targetType: 'node' | 'edge', targetId, title, caption }`.
 
@@ -349,13 +395,23 @@ flowforge/
 │        ├─ store/uiStore.ts      View mode, theme, filters, focus, presentation
 │        ├─ lib/syncEngine.ts     Autosave + live updates
 │        ├─ lib/sync.ts           Diff between two graph snapshots → API calls
-│        ├─ lib/actions.ts        User actions shared by toolbar, menus and shortcuts
+│        ├─ lib/actions/          User actions shared by toolbar, menus and shortcuts, one module per
+│        │                        concern (editing, arrange, boards, importing, exportData,
+│        │                        imageExport, presentation, model, …) behind index.ts (`@/lib/actions`)
+│        ├─ lib/model/            Model elements, implied connections, perspectives, drafts, ADRs
+│        ├─ lib/codeSync/         Diagram-as-code text ↔ graph diff
+│        ├─ lib/export/           Zip/PPTX writer, deck capture, SVG icons/fonts, size estimates
+│        ├─ lib/interop/          Structurizr / C4-PlantUML and sequence-diagram exporters
+│        ├─ lib/layoutAlgorithms/ Radial and swimlane layouts
+│        ├─ lib/walkthrough/      Recorded walkthrough timeline and browser storage
 │        ├─ lib/highlight.ts      Focus / "what reaches this" / filters
 │        ├─ lib/layout.ts         dagre auto-layout
 │        ├─ components/editor/    2D editor (React Flow): role cards, floating edges, context menu
 │        ├─ components/view3d/    3D view (react-force-graph-3d), floating card
 │        ├─ components/details/   Right panel: role/connection editors, chips, markdown
 │        ├─ components/present/   Presentation overlay and story editor
+│        ├─ components/model/     Architecture panel and its tabs
+│        ├─ components/walkthrough/ Walkthrough recorder, player and library
 │        ├─ components/layout/    Top bar, board menu, search, left toolbar
 │        ├─ components/dialogs/   Name prompt, help, confirm/prompt dialogs
 │        ├─ components/ui/        shadcn/ui components

@@ -50,6 +50,7 @@ export function VotingCanvasOverlay({ readOnly }: { readOnly: boolean }): React.
     const rankById = new Map(winners.map((winner) => [winner.nodeId, winner]));
     return (
       <ViewportPortal>
+        <div data-export-ignore="true">
         {flowNodes
           .filter((node) => rankById.has(node.id))
           .map((node) => {
@@ -77,6 +78,7 @@ export function VotingCanvasOverlay({ readOnly }: { readOnly: boolean }): React.
               </div>
             );
           })}
+        </div>
       </ViewportPortal>
     );
   }
@@ -93,6 +95,7 @@ export function VotingCanvasOverlay({ readOnly }: { readOnly: boolean }): React.
 
   return (
     <ViewportPortal>
+        <div data-export-ignore="true">
       {flowNodes.map((node) => {
         const role = roleById.get(node.id);
         if (!role || !canReceiveVotes(role)) {
@@ -149,6 +152,7 @@ export function VotingCanvasOverlay({ readOnly }: { readOnly: boolean }): React.
           </div>
         );
       })}
-    </ViewportPortal>
+      </div>
+      </ViewportPortal>
   );
 }

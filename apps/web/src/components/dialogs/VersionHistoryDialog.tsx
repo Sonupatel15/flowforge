@@ -1,5 +1,5 @@
 import type { BoardVersion } from '@flowforge/shared';
-import { GitCompare, History, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { GitCompare, History, ImageDown, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 
@@ -13,13 +13,13 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
+import { exportVersionDiffImage } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { createId, formatRelativeTime, nowIso } from '@/lib/utils';
+import { MAX_VERSIONS } from '@/lib/versionCheckpoints';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 import { type CompareTarget, useViewAidsStore } from '@/store/viewAidsStore';
-
-const MAX_VERSIONS = 30;
 
 function errorDescription(error: unknown): string | undefined {
   return error instanceof Error ? error.message : undefined;
@@ -35,6 +35,7 @@ export function VersionHistoryDialog(): React.JSX.Element {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [compareBaseId, setCompareBaseId] = useState('');
   const [compareTarget, setCompareTarget] = useState<CompareTarget>('current');
+  const [exportingDiff, setExportingDiff] = useState(false);
   // Defaults: the newest checkpoint against the live sheet.
   const baseId = versions.some((v) => v.id === compareBaseId) ? compareBaseId : (versions[0]?.id ?? '');
   const targetId =
@@ -92,6 +93,20 @@ export function VersionHistoryDialog(): React.JSX.Element {
     toast.success('Comparing versions on the canvas', {
       description: 'Green added · red removed · amber moved · blue changed. Close the panel to exit.',
     });
+  }
+
+  async function exportDiffImage(base: string, target: CompareTarget): Promise<void> {
+    if (!boardId || !base || exportingDiff) return;
+    if (base === target) {
+      toast.error('Pick two different versions to compare');
+      return;
+    }
+    setExportingDiff(true);
+    try {
+      await exportVersionDiffImage({ boardId, baseVersionId: base, target });
+    } finally {
+      setExportingDiff(false);
+    }
   }
 
   function handleRestore(version: BoardVersion): void {
@@ -182,6 +197,16 @@ export function VersionHistoryDialog(): React.JSX.Element {
                 disabled={!boardId || !baseId}
               >
                 <GitCompare className="size-3.5" /> Compare
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 shrink-0 gap-1.5"
+                onClick={() => void exportDiffImage(baseId, targetId)}
+                disabled={!boardId || !baseId || exportingDiff}
+                title="Download a PNG of the diagram with the comparison outlines"
+              >
+                <ImageDown className="size-3.5" /> {exportingDiff ? 'Exporting…' : 'Export diff image'}
               </Button>
             </div>
           </fieldset>

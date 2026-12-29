@@ -41,7 +41,7 @@ export interface SearchHit {
   snippet: string;
   score: number;
   /** For comments: what the comment is attached to. */
-  target?: { type: 'board' | 'node' | 'edge'; id: string | null };
+  target?: { type: BoardComment['targetType']; id: string | null };
 }
 
 export interface SearchResults {

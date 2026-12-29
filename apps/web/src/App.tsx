@@ -9,6 +9,7 @@ import { AuthDialogs } from '@/components/dialogs/AuthDialogs';
 import { LazyDialogs } from '@/components/dialogs/LazyDialogs';
 import { NamePromptDialog } from '@/components/dialogs/NamePromptDialog';
 import { GraphEditor2D } from '@/components/editor/GraphEditor2D';
+import { BreadcrumbBar } from '@/components/layout/BreadcrumbBar';
 import { ComponentLibraryPanel } from '@/components/layout/ComponentLibraryPanel';
 import {
   EmailConfirmationBanner,
@@ -16,23 +17,28 @@ import {
 } from '@/components/layout/EmailConfirmationBanner';
 import { ExpiredShareScreen } from '@/components/layout/ExpiredShareScreen';
 import { FocusBanner } from '@/components/layout/FocusBanner';
+import { LayersPanel } from '@/components/layout/LayersPanel';
 import { LeftToolbar } from '@/components/layout/LeftToolbar';
 import { OutlinePanel } from '@/components/layout/OutlinePanel';
 import { SheetTabBar } from '@/components/layout/SheetTabBar';
 import { TopBar } from '@/components/layout/TopBar';
 import { WhatIfPanel } from '@/components/layout/WhatIfPanel';
+import { ArchitecturePanel } from '@/components/model/ArchitecturePanel';
 import { PresentationOverlay } from '@/components/present/PresentationOverlay';
 import { StoryToolsOverlay } from '@/components/present/StoryToolsOverlay';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { WebGLErrorBoundary } from '@/components/view3d/WebGLErrorBoundary';
+import { WalkthroughLayer } from '@/components/walkthrough/WalkthroughLayer';
 import { useBoardSession } from '@/hooks/useBoardSession';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
+import { useMasterSync } from '@/hooks/useMasterSync';
 import { usePresence } from '@/hooks/usePresence';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
 import { useResolvedTheme } from '@/hooks/useTheme';
 import { createBoard } from '@/lib/actions';
 import { isLocalStorageMode, setApiUserName } from '@/lib/api';
+import { restoreLinkedFile, useLinkedFileStore } from '@/lib/fileAccess';
 import { useRoute } from '@/lib/router';
 import { useNeedsEmailConfirmation, useSessionStore } from '@/lib/session';
 import { useGraphStore } from '@/store/graphStore';
@@ -72,6 +78,9 @@ export function App(): React.JSX.Element {
   const session = useBoardSession(route.boardId, readOnly);
   const boardId = useGraphStore((state) => state.boardId);
   const boardName = useGraphStore((state) => state.boardName);
+  // A locked sheet behaves read-only for editing; only the lock itself can be lifted.
+  const boardLocked = useGraphStore((state) => state.boardLocked);
+  const editLocked = readOnly || boardLocked;
   const viewMode = useUiStore((state) => state.viewMode);
   const isPresenting = useUiStore((state) => state.presentation !== null);
   const zenMode = useUiStore((state) => state.zenMode);
@@ -82,12 +91,34 @@ export function App(): React.JSX.Element {
     () => !readOnly && !isLocalStorageMode() && !useUiStore.getState().userName,
   );
 
-  useKeyboardShortcuts(readOnly);
+  useKeyboardShortcuts(editLocked, !readOnly && boardLocked);
+  useMasterSync(readOnly);
+  const layersPanelOpen = useUiStore((state) => state.layersPanelOpen);
   usePresence(session.status === 'ready' ? boardId : null);
 
   useEffect(() => {
     setApiUserName(userName);
   }, [userName]);
+
+  // The local file a sheet was linked to before a reload (Ctrl+S asks for permission again).
+  useEffect(() => {
+    void restoreLinkedFile();
+  }, []);
+
+  // Edits to a sheet linked to a local file mark the file as having unsaved changes.
+  useEffect(
+    () =>
+      useGraphStore.subscribe((state, previous) => {
+        if (
+          state.boardId === previous.boardId &&
+          (state.nodes !== previous.nodes || state.edges !== previous.edges) &&
+          useLinkedFileStore.getState().boardId === state.boardId
+        ) {
+          useLinkedFileStore.getState().markDirty();
+        }
+      }),
+    [],
+  );
 
   const showChrome = !isPresenting && !zenMode;
 
@@ -159,7 +190,12 @@ export function App(): React.JSX.Element {
     case 'ready':
       canvas =
         viewMode === '2d' ? (
-          <GraphEditor2D key={boardId} readOnly={readOnly} theme={theme} />
+          <GraphEditor2D
+            key={boardId}
+            readOnly={editLocked}
+            sheetLocked={!readOnly && boardLocked}
+            theme={theme}
+          />
         ) : (
           <WebGLErrorBoundary>
             <Suspense fallback={<LoadingView />}>
@@ -188,8 +224,8 @@ export function App(): React.JSX.Element {
             )}
           </AnimatePresence>
           <div className="relative flex min-h-0 flex-1">
-            {showChrome && session.status === 'ready' && <LeftToolbar readOnly={readOnly} />}
-            {showChrome && session.status === 'ready' && !readOnly && viewMode === '2d' && (
+            {showChrome && session.status === 'ready' && <LeftToolbar readOnly={editLocked} />}
+            {showChrome && session.status === 'ready' && !editLocked && viewMode === '2d' && (
               <ComponentLibraryPanel />
             )}
             <main className="relative min-w-0 flex-1 bg-canvas" aria-label="Canvas">
@@ -206,9 +242,17 @@ export function App(): React.JSX.Element {
                   </Button>
                 </div>
               )}
+              {session.status === 'ready' && showChrome && <BreadcrumbBar />}
               {session.status === 'ready' && <FocusBanner />}
               {session.status === 'ready' && <WhatIfPanel />}
-              {session.status === 'ready' && <OutlinePanel />}
+              {session.status === 'ready' && <OutlinePanel readOnly={editLocked} />}
+              {session.status === 'ready' && <ArchitecturePanel readOnly={editLocked} />}
+              {session.status === 'ready' && layersPanelOpen && (
+                <LayersPanel
+                  readOnly={editLocked}
+                  onClose={() => useUiStore.getState().setLayersPanelOpen(false)}
+                />
+              )}
               {session.status === 'ready' && !readOnly && historyPanelOpen && (
                 <Suspense fallback={null}>
                   <HistoryPanel />
@@ -217,8 +261,9 @@ export function App(): React.JSX.Element {
               <div id="flowforge-announcer" aria-live="polite" className="sr-only" />
               {session.status === 'ready' && <PresentationOverlay />}
               {session.status === 'ready' && <StoryToolsOverlay />}
+              {session.status === 'ready' && <WalkthroughLayer />}
             </main>
-            {showChrome && session.status === 'ready' && <DetailsPanel readOnly={readOnly} />}
+            {showChrome && session.status === 'ready' && <DetailsPanel readOnly={editLocked} />}
           </div>
           {showChrome && <SheetTabBar readOnly={readOnly} />}
         </div>

@@ -5,11 +5,14 @@ import type {
   ConnectionEdge,
   CustomEdgeType,
   CustomNodeType,
+  DecisionRecord,
   FreehandStroke,
   HealthRule,
+  Perspective,
   Position,
   RoleNode,
   Story,
+  TagStyle,
   UpdateEdgeInput,
   UpdateNodeInput,
   VotingSession,
@@ -64,6 +67,8 @@ export interface GraphState {
   boardId: string | null;
   boardName: string;
   boardDescription: string;
+  /** Sheet-level edit lock (persisted with the sheet): the canvas is view-only while true. */
+  boardLocked: boolean;
   stories: Story[];
   comments: BoardComment[];
   freehandStrokes: FreehandStroke[];
@@ -71,6 +76,14 @@ export interface GraphState {
   customNodeTypes: CustomNodeType[];
   customEdgeTypes: CustomEdgeType[];
   healthRules: HealthRule[];
+  /** Saved tag/category views of the sheet. */
+  perspectives: Perspective[];
+  /** Architecture decision records linked to elements of this sheet. */
+  decisions: DecisionRecord[];
+  /** Styles applied to nodes by tag (style theme as data). */
+  tagStyles: TagStyle[];
+  /** Sheet this sheet is a draft (future-state branch) of; null for normal sheets. */
+  draftOf: string | null;
   votingSession: VotingSession | null;
   nodes: RoleNode[];
   edges: ConnectionEdge[];
@@ -85,6 +98,7 @@ export interface GraphState {
   replaceFromServer: (board: Board) => void;
   clearBoard: () => void;
   setBoardMeta: (meta: { name?: string; description?: string }) => void;
+  setBoardLocked: (locked: boolean) => void;
   setStories: (stories: Story[]) => void;
   setComments: (comments: BoardComment[]) => void;
   setFreehandStrokes: (strokes: FreehandStroke[]) => void;
@@ -94,12 +108,21 @@ export interface GraphState {
   setVersions: (versions: BoardVersion[]) => void;
   setCustomTypes: (types: { nodeTypes?: CustomNodeType[]; edgeTypes?: CustomEdgeType[] }) => void;
   setHealthRules: (rules: HealthRule[]) => void;
+  setSheetModelMeta: (meta: {
+    perspectives?: Perspective[];
+    decisions?: DecisionRecord[];
+    tagStyles?: TagStyle[];
+    draftOf?: string | null;
+  }) => void;
   setVotingSession: (session: VotingSession | null) => void;
 
   addNode: (input: NewNodeInput) => RoleNode | null;
   updateNode: (nodeId: string, patch: UpdateNodeInput, historyKey?: string) => void;
   bulkUpdateNodes: (nodeIds: string[], patch: UpdateNodeInput) => void;
-  /** Applies one patch to several connections as a single undo step. */
+  /**
+   * Applies one patch to several connections as a single undo step. Locked connections only take
+   * a patch that changes nothing but `locked`.
+   */
   bulkUpdateEdges: (edgeIds: string[], patch: UpdateEdgeInput) => void;
   moveNodes: (positions: Record<string, Position>) => void;
   nudgeSelection: (dx: number, dy: number) => void;
@@ -110,20 +133,38 @@ export interface GraphState {
   /** Takes one vote of `emoji` back off the node (the key disappears at zero). */
   removeReaction: (nodeId: string, emoji: string, by?: string) => void;
   clearReactions: (nodeId: string) => void;
-  restoreSnapshot: (nodes: RoleNode[], edges: ConnectionEdge[]) => void;
+  restoreSnapshot: (nodes: RoleNode[], edges: ConnectionEdge[], label?: string) => void;
   duplicateNodes: (nodeIds: string[], createdBy: string) => void;
+  /**
+   * Adds ready-made nodes and edges (fresh ids are assigned; edges are re-wired to them) as one
+   * undo step and selects the new nodes. Returns the new node ids.
+   */
+  insertElements: (
+    nodes: Array<Omit<RoleNode, 'boardId' | 'updatedAt'>>,
+    edges: Array<Omit<ConnectionEdge, 'boardId' | 'updatedAt'>>,
+  ) => string[];
   copySelection: () => number;
   pasteClipboard: (createdBy: string, offset?: number) => number;
   bringToFront: (nodeIds: string[]) => void;
   sendToBack: (nodeIds: string[]) => void;
   toggleLockNodes: (nodeIds: string[]) => void;
-  deleteNodes: (nodeIds: string[]) => void;
+  /** Unlocks every locked node and connection on the sheet; returns how many were unlocked. */
+  unlockAllNodes: () => number;
+  /** Deletes the nodes (locked ones are kept); returns how many locked nodes were skipped. */
+  deleteNodes: (nodeIds: string[]) => number;
 
+  /** Adds a connection; source === target makes a self-loop. Refuses duplicates. */
   addEdge: (input: NewEdgeInput) => ConnectionEdge | null;
+  /** Locked connections ignore every patch except one that only changes `locked`. */
   updateEdge: (edgeId: string, patch: UpdateEdgeInput, historyKey?: string) => void;
-  deleteEdges: (edgeIds: string[]) => void;
+  /** Deletes the connections (locked ones are kept); returns how many locked ones were skipped. */
+  deleteEdges: (edgeIds: string[]) => number;
 
-  deleteSelection: () => void;
+  /**
+   * Deletes the selection (locked nodes and connections are kept); returns how many locked items
+   * were skipped.
+   */
+  deleteSelection: () => number;
   selectAll: () => void;
   setSelection: (selection: Selection) => void;
   selectNode: (nodeId: string) => void;
@@ -143,6 +184,7 @@ const initialData = {
   boardId: null,
   boardName: '',
   boardDescription: '',
+  boardLocked: false,
   stories: [],
   comments: [],
   freehandStrokes: [],
@@ -150,6 +192,10 @@ const initialData = {
   customNodeTypes: [],
   customEdgeTypes: [],
   healthRules: [],
+  perspectives: [],
+  decisions: [],
+  tagStyles: [],
+  draftOf: null,
   votingSession: null,
   nodes: [],
   edges: [],
@@ -201,6 +247,41 @@ function pruneSelection(selection: Selection, snapshot: GraphSnapshot): Selectio
   };
 }
 
+/** True when a patch changes nothing but the lock, the only edit a locked connection accepts. */
+function isLockOnlyPatch(patch: UpdateEdgeInput): boolean {
+  const keys = Object.keys(patch);
+  return keys.length > 0 && keys.every((key) => key === 'locked');
+}
+
+/** Whether `patch` may be applied to `edge` (locked connections only take lock-only patches). */
+function canPatchEdge(edge: ConnectionEdge, patch: UpdateEdgeInput): boolean {
+  return !edge.locked || isLockOnlyPatch(patch);
+}
+
+/** A copied connection starts unlocked, as copied nodes do. */
+function unlockedCopy(edge: ConnectionEdge): ConnectionEdge {
+  return edge.locked ? { ...edge, locked: false } : edge;
+}
+
+/**
+ * Gives copied nodes their own groups: copies of one group share a new group id,
+ * so moving or ungrouping the copies never affects the originals.
+ */
+function groupIdRemapper(): (groupId: string | null | undefined) => string | null {
+  const groupMap = new Map<string, string>();
+  return (groupId) => {
+    if (!groupId) {
+      return null;
+    }
+    let copyGroupId = groupMap.get(groupId);
+    if (!copyGroupId) {
+      copyGroupId = createId();
+      groupMap.set(groupId, copyGroupId);
+    }
+    return copyGroupId;
+  };
+}
+
 export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
   ...initialData,
 
@@ -210,6 +291,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       boardId: board.id,
       boardName: board.name,
       boardDescription: board.description,
+      boardLocked: board.locked ?? false,
       stories: board.stories,
       comments: board.comments ?? [],
       freehandStrokes: board.freehandStrokes ?? [],
@@ -217,6 +299,10 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       customNodeTypes: board.customNodeTypes ?? [],
       customEdgeTypes: board.customEdgeTypes ?? [],
       healthRules: board.healthRules ?? [],
+      perspectives: board.perspectives ?? [],
+      decisions: board.decisions ?? [],
+      tagStyles: board.tagStyles ?? [],
+      draftOf: board.draftOf ?? null,
       votingSession: board.votingSession ?? null,
       nodes: board.nodes,
       edges: board.edges,
@@ -228,6 +314,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     set((state) => ({
       boardName: board.name,
       boardDescription: board.description,
+      boardLocked: board.locked ?? false,
       stories: board.stories,
       comments: board.comments ?? [],
       freehandStrokes: board.freehandStrokes ?? [],
@@ -235,6 +322,10 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       customNodeTypes: board.customNodeTypes ?? [],
       customEdgeTypes: board.customEdgeTypes ?? [],
       healthRules: board.healthRules ?? [],
+      perspectives: board.perspectives ?? [],
+      decisions: board.decisions ?? [],
+      tagStyles: board.tagStyles ?? [],
+      draftOf: board.draftOf ?? null,
       votingSession: board.votingSession ?? null,
       nodes: board.nodes,
       edges: board.edges,
@@ -255,6 +346,10 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       boardName: name ?? state.boardName,
       boardDescription: description ?? state.boardDescription,
     }));
+  },
+
+  setBoardLocked: (boardLocked) => {
+    set({ boardLocked });
   },
 
   setStories: (stories) => {
@@ -312,6 +407,15 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     set({ healthRules });
   },
 
+  setSheetModelMeta: (meta) => {
+    set((state) => ({
+      perspectives: meta.perspectives ?? state.perspectives,
+      decisions: meta.decisions ?? state.decisions,
+      tagStyles: meta.tagStyles ?? state.tagStyles,
+      draftOf: meta.draftOf !== undefined ? meta.draftOf : state.draftOf,
+    }));
+  },
+
   addNode: (input) => {
     const { boardId } = get();
     if (!boardId) {
@@ -353,6 +457,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       reactors: input.reactors ?? {},
       sysMeta: input.sysMeta ?? null,
       customType: input.customType ?? null,
+      linkedBoardId: input.linkedBoardId ?? null,
       createdBy: input.createdBy ?? '',
       updatedAt: nowIso(),
     };
@@ -388,12 +493,16 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
   },
 
   bulkUpdateEdges: (edgeIds, patch) => {
-    const setIds = new Set(edgeIds);
-    if (!get().edges.some((edge) => setIds.has(edge.id))) return;
+    const targetIds = new Set(
+      get()
+        .edges.filter((edge) => edgeIds.includes(edge.id) && canPatchEdge(edge, patch))
+        .map((edge) => edge.id),
+    );
+    if (targetIds.size === 0) return;
     recordHistory(set, get);
     set((state) => ({
       edges: state.edges.map((edge) =>
-        setIds.has(edge.id) ? { ...edge, ...patch, updatedAt: nowIso() } : edge,
+        targetIds.has(edge.id) ? { ...edge, ...patch, updatedAt: nowIso() } : edge,
       ),
     }));
   },
@@ -519,10 +628,10 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     });
   },
 
-  restoreSnapshot: (nodes, edges) => {
+  restoreSnapshot: (nodes, edges, label) => {
     const { boardId } = get();
     if (!boardId) return;
-    recordHistory(set, get, undefined, 'Restored a saved version');
+    recordHistory(set, get, undefined, label ?? 'Restored a saved version');
     set({
       nodes: nodes.map((n) => ({ ...n, boardId })),
       edges: edges.map((e) => ({ ...e, boardId })),
@@ -555,14 +664,18 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       return;
     }
     const idMap = new Map<string, string>();
+    const copyGroupId = groupIdRemapper();
     const copies: RoleNode[] = originals.map((node) => {
       const copyId = createId();
       idMap.set(node.id, copyId);
       return {
         ...node,
         id: copyId,
+        groupId: copyGroupId(node.groupId),
         title: `${node.title} (copy)`,
         position: { x: node.position.x + DUPLICATE_OFFSET, y: node.position.y + DUPLICATE_OFFSET },
+        // A copy is meant to be moved, so it starts unlocked (as pasted copies do).
+        locked: false,
         createdBy,
         updatedAt: nowIso(),
       };
@@ -571,7 +684,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     const copiedEdges: ConnectionEdge[] = state.edges
       .filter((edge) => idMap.has(edge.source) && idMap.has(edge.target))
       .map((edge) => ({
-        ...edge,
+        ...unlockedCopy(edge),
         id: createId(),
         source: idMap.get(edge.source) as string,
         target: idMap.get(edge.target) as string,
@@ -585,6 +698,37 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       edges: [...state.edges, ...copiedEdges],
       selection: { nodeIds: copies.map((node) => node.id), edgeIds: [] },
     });
+  },
+
+  insertElements: (nodesToAdd, edgesToAdd) => {
+    const { boardId } = get();
+    if (!boardId || nodesToAdd.length === 0) {
+      return [];
+    }
+    const idMap = new Map<string, string>();
+    const copyGroupId = groupIdRemapper();
+    const nodes: RoleNode[] = nodesToAdd.map((node) => {
+      const id = createId();
+      idMap.set(node.id, id);
+      return { ...node, id, boardId, groupId: copyGroupId(node.groupId), updatedAt: nowIso() };
+    });
+    const edges: ConnectionEdge[] = edgesToAdd
+      .filter((edge) => idMap.has(edge.source) && idMap.has(edge.target))
+      .map((edge) => ({
+        ...edge,
+        id: createId(),
+        boardId,
+        source: idMap.get(edge.source) as string,
+        target: idMap.get(edge.target) as string,
+        updatedAt: nowIso(),
+      }));
+    recordHistory(set, get);
+    set((state) => ({
+      nodes: [...state.nodes, ...nodes],
+      edges: [...state.edges, ...edges],
+      selection: { nodeIds: nodes.map((node) => node.id), edgeIds: [] },
+    }));
+    return nodes.map((node) => node.id);
   },
 
   copySelection: () => {
@@ -605,12 +749,14 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       return 0;
     }
     const idMap = new Map<string, string>();
+    const copyGroupId = groupIdRemapper();
     const copies: RoleNode[] = state.clipboard.nodes.map((node) => {
       const copyId = createId();
       idMap.set(node.id, copyId);
       return {
         ...node,
         id: copyId,
+        groupId: copyGroupId(node.groupId),
         boardId: state.boardId as string,
         position: { x: node.position.x + offset, y: node.position.y + offset },
         locked: false,
@@ -621,7 +767,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     const copiedEdges: ConnectionEdge[] = state.clipboard.edges
       .filter((edge) => idMap.has(edge.source) && idMap.has(edge.target))
       .map((edge) => ({
-        ...edge,
+        ...unlockedCopy(edge),
         id: createId(),
         boardId: state.boardId as string,
         source: idMap.get(edge.source) as string,
@@ -685,11 +831,34 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     });
   },
 
+  unlockAllNodes: () => {
+    const lockedNodes = get().nodes.filter((node) => node.locked).length;
+    const lockedEdges = get().edges.filter((edge) => edge.locked).length;
+    if (lockedNodes + lockedEdges === 0) {
+      return 0;
+    }
+    recordHistory(set, get);
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.locked ? { ...node, locked: false, updatedAt: nowIso() } : node,
+      ),
+      edges: state.edges.map((edge) =>
+        edge.locked ? { ...edge, locked: false, updatedAt: nowIso() } : edge,
+      ),
+    }));
+    return lockedNodes + lockedEdges;
+  },
+
   deleteNodes: (nodeIds) => {
     if (nodeIds.length === 0) {
-      return;
+      return 0;
     }
-    const removed = new Set(nodeIds);
+    const lockedIds = new Set(get().nodes.filter((node) => node.locked).map((node) => node.id));
+    const removed = new Set(nodeIds.filter((id) => !lockedIds.has(id)));
+    const skipped = nodeIds.length - removed.size;
+    if (removed.size === 0) {
+      return skipped;
+    }
     recordHistory(set, get);
     set((state) => {
       const snapshot = {
@@ -698,11 +867,12 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       };
       return { ...snapshot, selection: pruneSelection(state.selection, snapshot) };
     });
+    return skipped;
   },
 
   addEdge: (input) => {
     const state = get();
-    if (!state.boardId || input.source === input.target) {
+    if (!state.boardId) {
       return null;
     }
     const nodeIds = new Set(state.nodes.map((node) => node.id));
@@ -734,6 +904,8 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       routing: input.routing ?? null,
       waypoints: input.waypoints ?? null,
       customType: input.customType ?? null,
+      ...(input.via ? { via: input.via } : {}),
+      ...(input.locked ? { locked: true } : {}),
       createdBy: input.createdBy ?? '',
       updatedAt: nowIso(),
     };
@@ -743,7 +915,8 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
   },
 
   updateEdge: (edgeId, patch, historyKey) => {
-    if (!get().edges.some((edge) => edge.id === edgeId)) {
+    const current = get().edges.find((edge) => edge.id === edgeId);
+    if (!current || !canPatchEdge(current, patch)) {
       return;
     }
     recordHistory(set, get, historyKey);
@@ -756,9 +929,14 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
 
   deleteEdges: (edgeIds) => {
     if (edgeIds.length === 0) {
-      return;
+      return 0;
     }
-    const removed = new Set(edgeIds);
+    const lockedIds = new Set(get().edges.filter((edge) => edge.locked).map((edge) => edge.id));
+    const removed = new Set(edgeIds.filter((id) => !lockedIds.has(id)));
+    const skipped = edgeIds.length - removed.size;
+    if (removed.size === 0) {
+      return skipped;
+    }
     recordHistory(set, get);
     set((state) => {
       const snapshot = {
@@ -767,34 +945,53 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       };
       return { edges: snapshot.edges, selection: pruneSelection(state.selection, snapshot) };
     });
+    return skipped;
   },
 
   deleteSelection: () => {
     const { selection, nodes, edges } = get();
     if (selection.nodeIds.length === 0 && selection.edgeIds.length === 0) {
-      return;
+      return 0;
     }
-    const removedNodes = new Set(selection.nodeIds);
-    const removedEdges = new Set(selection.edgeIds);
+    // Locked items survive a delete; they stay selected so the person sees what was kept.
+    // A locked connection still goes with a deleted card (it cannot dangle).
+    const lockedIds = new Set(nodes.filter((node) => node.locked).map((node) => node.id));
+    const lockedEdgeIds = new Set(edges.filter((edge) => edge.locked).map((edge) => edge.id));
+    const keptNodeIds = selection.nodeIds.filter((id) => lockedIds.has(id));
+    const keptEdgeIds = selection.edgeIds.filter((id) => lockedEdgeIds.has(id));
+    const skipped = keptNodeIds.length + keptEdgeIds.length;
+    const removedNodes = new Set(selection.nodeIds.filter((id) => !lockedIds.has(id)));
+    const removedEdges = new Set(selection.edgeIds.filter((id) => !lockedEdgeIds.has(id)));
+    if (removedNodes.size === 0 && removedEdges.size === 0) {
+      return skipped;
+    }
     recordHistory(set, get);
+    const remainingEdges = edges.filter(
+      (edge) =>
+        !removedEdges.has(edge.id) &&
+        !removedNodes.has(edge.source) &&
+        !removedNodes.has(edge.target),
+    );
+    const remainingEdgeIds = new Set(remainingEdges.map((edge) => edge.id));
+    const survivingEdgeIds = keptEdgeIds.filter((id) => remainingEdgeIds.has(id));
     set({
       nodes: nodes.filter((node) => !removedNodes.has(node.id)),
-      edges: edges.filter(
-        (edge) =>
-          !removedEdges.has(edge.id) &&
-          !removedNodes.has(edge.source) &&
-          !removedNodes.has(edge.target),
-      ),
-      selection: EMPTY_SELECTION,
+      edges: remainingEdges,
+      selection: { nodeIds: keptNodeIds, edgeIds: survivingEdgeIds },
     });
+    return keptNodeIds.length + survivingEdgeIds.length;
   },
 
   selectAll: () => {
     const state = get();
+    const hiddenIds = new Set(state.nodes.filter((n) => n.hidden).map((n) => n.id));
     set({
       selection: {
-        nodeIds: state.nodes.map((n) => n.id),
-        edgeIds: state.edges.map((e) => e.id),
+        // Hidden items (Layers panel) are not on the canvas, so they are not selected.
+        nodeIds: state.nodes.filter((n) => !n.hidden).map((n) => n.id),
+        edgeIds: state.edges
+          .filter((e) => !hiddenIds.has(e.source) && !hiddenIds.has(e.target))
+          .map((e) => e.id),
       },
     });
   },

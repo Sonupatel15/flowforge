@@ -41,16 +41,24 @@ import {
   Trash2,
   Unlock,
 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useMemo, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { ModelElementField } from '@/components/model/ModelElementField';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip } from '@/components/ui/tooltip';
-import { deleteSelection, duplicateSelection, fitSwimlanes, revealEdge } from '@/lib/actions';
+import {
+  deleteSelection,
+  duplicateSelection,
+  fitSwimlanes,
+  openLinkedBoard,
+  revealEdge,
+} from '@/lib/actions';
+import { api } from '@/lib/api';
 import { CUSTOM_TYPE_OPTION_PREFIX, nodePatchForType } from '@/lib/customTypes';
 import { edgePayloadText } from '@/lib/flowAnalysis';
 import { resizeLogoToDataUrl } from '@/lib/imageUtils';
@@ -71,6 +79,65 @@ import { RequiredTextInput } from './RequiredTextInput';
 interface NodeDetailsProps {
   role: RoleNode;
   readOnly: boolean;
+}
+
+/** Picks the sheet this node drills down into (double-arrow icon on the card opens it). */
+function LinkedSheetField({
+  role,
+  readOnly,
+  onChange,
+}: {
+  role: RoleNode;
+  readOnly: boolean;
+  onChange: (linkedBoardId: string | null) => void;
+}): React.JSX.Element {
+  const boardId = useGraphStore((state) => state.boardId);
+  const [sheets, setSheets] = useState<Array<{ id: string; name: string }>>([]);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .listBoards()
+      .then((boards) => {
+        if (!cancelled) setSheets(boards.map((board) => ({ id: board.id, name: board.name })));
+      })
+      .catch((error: unknown) => {
+        console.warn('Could not list sheets for the drill-down link', error);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const value = role.linkedBoardId ?? '';
+  const known = value === '' || sheets.some((sheet) => sheet.id === value) || value.startsWith('name:');
+  return (
+    <Field id="node-linked-sheet" label="Drill-down sheet" hint="Open another sheet from this node (e.g. a detailed view).">
+      <div className="flex items-center gap-1.5">
+        <NativeSelect
+          id="node-linked-sheet"
+          value={value}
+          disabled={readOnly}
+          onChange={(event) => onChange(event.target.value || null)}
+          className="flex-1"
+        >
+          <option value="">No linked sheet</option>
+          {sheets
+            .filter((sheet) => sheet.id !== boardId)
+            .map((sheet) => (
+              <option key={sheet.id} value={sheet.id}>
+                {sheet.name}
+              </option>
+            ))}
+          {value.startsWith('name:') && <option value={value}>{value.slice(5)}</option>}
+          {!known && <option value={value}>Missing sheet</option>}
+        </NativeSelect>
+        {value && (
+          <Button type="button" variant="outline" size="sm" onClick={() => void openLinkedBoard(value)}>
+            Open
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
 }
 
 const FONT_LABELS: Record<FontFamily, string> = {
@@ -436,7 +503,9 @@ function InlineRoleLinkRow({
   );
 }
 
-export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Element {
+export function NodeDetails({ role, readOnly: viewOnly }: NodeDetailsProps): React.JSX.Element {
+  // A locked node keeps its content; only the lock itself can be changed.
+  const readOnly = viewOnly || Boolean(role.locked);
   const nodes = useGraphStore((state) => state.nodes);
   const edges = useGraphStore((state) => state.edges);
   const customNodeTypes = useGraphStore((state) => state.customNodeTypes);
@@ -507,6 +576,16 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
 
   return (
     <div className="space-y-4">
+      {role.locked && !viewOnly && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Lock className="size-3.5" aria-hidden /> This element is locked
+          </span>
+          <Button type="button" size="sm" variant="outline" className="h-7" onClick={() => update({ locked: false })}>
+            <Unlock className="size-3.5" /> Unlock
+          </Button>
+        </div>
+      )}
       <div className="flex items-start gap-3">
         <div className="relative mt-0.5 shrink-0">
           <button
@@ -732,13 +811,19 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
               onChange={(nextColor) => update({ color: nextColor }, 'color')}
             />
           </Field>
+          <LinkedSheetField
+            role={role}
+            readOnly={readOnly}
+            onChange={(linkedBoardId) => update({ linkedBoardId })}
+          />
+          <ModelElementField role={role} readOnly={readOnly} />
 
           <div className="space-y-3 rounded-lg border bg-muted/25 p-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Shape &amp; Excalidraw Style
               </span>
-              {!readOnly && (
+              {!viewOnly && (
                 <div className="flex items-center gap-1">
                   <Tooltip content="Bring to front">
                     <Button
@@ -762,7 +847,7 @@ export function NodeDetails({ role, readOnly }: NodeDetailsProps): React.JSX.Ele
                       <SendToBack className="size-3.5" />
                     </Button>
                   </Tooltip>
-                  <Tooltip content={role.locked ? 'Unlock position' : 'Lock position'}>
+                  <Tooltip content={role.locked ? 'Unlock' : 'Lock (no moving or editing)'}>
                     <Button
                       type="button"
                       variant={role.locked ? 'secondary' : 'ghost'}

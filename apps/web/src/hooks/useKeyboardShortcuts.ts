@@ -1,18 +1,26 @@
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 import { SEARCH_INPUT_ID } from '@/components/layout/SearchBox';
 import {
   addImageNodeFromFile,
   copySelection,
+  copyStyle,
+  createNodesFromLines,
   cutSelection,
   deleteSelection,
   duplicateSelection,
+  linesFromPastedText,
   pasteSelection,
+  pasteStyle,
   runAutoLayout,
   runPackLayout,
   runTidyUp,
+  saveToLinkedFile,
   selectNodeInDirection,
+  selectNodeInFlowOrder,
   startPresentation,
+  toggleSheetLock,
 } from '@/lib/actions';
 import type { NavDirection } from '@/lib/keyboardNav';
 import { isTypingTarget } from '@/lib/utils';
@@ -31,6 +39,21 @@ function isCanvasOrBody(target: EventTarget | null): boolean {
   return (
     target === document.body ||
     (target instanceof HTMLElement && target.closest('.react-flow') !== null)
+  );
+}
+
+/**
+ * Tab walks the canvas selection only from the canvas itself (or the page body while something is
+ * selected); toolbars, panels and buttons keep the browser's normal focus order.
+ */
+function isCanvasTabTarget(target: EventTarget | null, hasSelection: boolean): boolean {
+  if (target === document.body) {
+    return hasSelection;
+  }
+  return (
+    target instanceof HTMLElement &&
+    target.closest('.react-flow') !== null &&
+    target.closest('button, a, select, [role="menuitem"]') === null
   );
 }
 
@@ -61,8 +84,26 @@ function hasOpenFloatingMenu(): boolean {
   return document.querySelector('[role="menu"]') !== null;
 }
 
-/** Global keyboard shortcuts. Presentation keys are handled by the presentation overlay. */
-export function useKeyboardShortcuts(readOnly: boolean): void {
+/** Offers to turn pasted multi-line text (a list, meeting notes) into sticky notes or cards. */
+function offerNodesFromText(text: string): boolean {
+  const lines = linesFromPastedText(text);
+  if (lines.length < 2) {
+    return false;
+  }
+  toast(`Pasted ${lines.length} lines`, {
+    description: 'Create one item per line?',
+    duration: 10000,
+    action: { label: 'Sticky notes', onClick: () => createNodesFromLines(lines, 'sticky') },
+    cancel: { label: 'Cards', onClick: () => createNodesFromLines(lines, 'card') },
+  });
+  return true;
+}
+
+/**
+ * Global keyboard shortcuts. Presentation keys are handled by the presentation overlay.
+ * `readOnly` blocks all editing; `canUnlockSheet` still allows Ctrl+Shift+L on a locked sheet.
+ */
+export function useKeyboardShortcuts(readOnly: boolean, canUnlockSheet = false): void {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent): void {
       const ui = useUiStore.getState();
@@ -78,7 +119,45 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
         ui.setCommandPaletteOpen(!ui.commandPaletteOpen);
         return;
       }
+      // Ctrl+S saves to the linked local file (works from inside fields too, like any editor).
+      if (isModifierPressed && !event.shiftKey && !event.altKey && key === 's') {
+        event.preventDefault();
+        void saveToLinkedFile();
+        return;
+      }
+      if (isModifierPressed && event.shiftKey && !event.altKey && event.code === 'KeyL') {
+        event.preventDefault();
+        if (!readOnly || canUnlockSheet) {
+          void toggleSheetLock();
+        }
+        return;
+      }
       if (isTypingTarget(event.target)) {
+        return;
+      }
+
+      // Ctrl+/ opens the quick-insert menu (before the plain '/' search key).
+      if (
+        isModifierPressed &&
+        !event.shiftKey &&
+        !event.altKey &&
+        (event.code === 'Slash' || key === '/')
+      ) {
+        event.preventDefault();
+        if (!readOnly) ui.setQuickInsertOpen(true);
+        return;
+      }
+
+      // Tab / Shift+Tab: move the selection through the nodes in flow order.
+      if (
+        key === 'tab' &&
+        !isModifierPressed &&
+        !event.altKey &&
+        ui.viewMode === '2d' &&
+        isCanvasTabTarget(event.target, graph.selection.nodeIds.length > 0)
+      ) {
+        event.preventDefault();
+        selectNodeInFlowOrder(event.shiftKey);
         return;
       }
 
@@ -105,10 +184,21 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
         }
         return;
       }
-      if (event.altKey && !isModifierPressed && !event.shiftKey && event.code === 'KeyT') {
+      // Alt+T tidies the selection (or the sheet when nothing is selected); Alt+Shift+T the whole sheet.
+      if (event.altKey && !isModifierPressed && event.code === 'KeyT') {
         event.preventDefault();
         if (!readOnly && ui.viewMode === '2d') {
-          runTidyUp();
+          runTidyUp(event.shiftKey ? 'sheet' : 'auto');
+        }
+        return;
+      }
+      // Ctrl+Alt+C / Ctrl+Alt+V copy and paste the selected node's style.
+      if (event.altKey && isModifierPressed && (event.code === 'KeyC' || event.code === 'KeyV')) {
+        event.preventDefault();
+        if (event.code === 'KeyC') {
+          copyStyle();
+        } else if (!readOnly) {
+          pasteStyle();
         }
         return;
       }
@@ -124,6 +214,17 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
         if (key === 'a') {
           event.preventDefault();
           graph.selectAll();
+          return;
+        }
+        // Ctrl + = / - zoom in and out around the centre of the view.
+        if ((key === '=' || key === '+' || key === '-') && ui.viewMode === '2d') {
+          event.preventDefault();
+          getViewCommands().zoomBy?.(key === '-' ? 1 / 1.2 : 1.2);
+          return;
+        }
+        if (key === 'h' && !event.shiftKey) {
+          event.preventDefault();
+          ui.setFindReplaceOpen(true);
           return;
         }
         if (readOnly) {
@@ -174,6 +275,20 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
           graph.nudgeSelection(step, 0);
           return;
         }
+      }
+
+      // Shift+0 zoom 100%, Shift+1 fit everything, Shift+2 zoom to the selection (code: layout-independent).
+      if (event.shiftKey && ui.viewMode === '2d' && ['Digit0', 'Digit1', 'Digit2'].includes(event.code)) {
+        event.preventDefault();
+        const view = getViewCommands();
+        if (event.code === 'Digit0') {
+          view.zoomTo?.(1);
+        } else if (event.code === 'Digit2' && graph.selection.nodeIds.length > 0) {
+          view.focusNodes(graph.selection.nodeIds);
+        } else {
+          view.fitView();
+        }
+        return;
       }
 
       switch (key) {
@@ -257,6 +372,12 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
           event.preventDefault();
           deleteSelection();
           return;
+        case 'f2':
+          if (ui.viewMode === '2d' && graph.selection.nodeIds.length === 1) {
+            event.preventDefault();
+            ui.setRenamingNodeId(graph.selection.nodeIds[0]);
+          }
+          return;
         case 'n':
           event.preventDefault();
           ui.setCreateRoleOpen(true);
@@ -303,7 +424,22 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
         void addImageNodeFromFile(imageFile);
         return;
       }
-      if (useGraphStore.getState().clipboard) {
+      // Some platforms turn the line breaks we wrote into \r\n; compare without them.
+      const text = (event.clipboardData?.getData('text/plain') ?? '').replace(/\r\n?/g, '\n');
+      const internal = useGraphStore.getState().clipboard;
+      // Text that is not what we copied ourselves (our copy puts the node titles on the clipboard).
+      const isOwnCopy =
+        internal !== null && text.trim() === internal.nodes.map((node) => node.title).join('\n').trim();
+      if (internal && (isOwnCopy || !text.trim())) {
+        event.preventDefault();
+        pasteSelection();
+        return;
+      }
+      if (useUiStore.getState().viewMode === '2d' && offerNodesFromText(text)) {
+        event.preventDefault();
+        return;
+      }
+      if (internal) {
         event.preventDefault();
         pasteSelection();
       }
@@ -319,5 +455,5 @@ export function useKeyboardShortcuts(readOnly: boolean): void {
       window.removeEventListener('cut', onCut);
       window.removeEventListener('paste', handlePaste);
     };
-  }, [readOnly]);
+  }, [readOnly, canUnlockSheet]);
 }

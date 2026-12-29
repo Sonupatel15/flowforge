@@ -12,11 +12,21 @@ import {
   useStoreApi,
   type XYPosition,
 } from '@xyflow/react';
-import { Move } from 'lucide-react';
-import { memo, type PointerEvent as ReactPointerEvent, useState } from 'react';
+import { Lock, Move } from 'lucide-react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  memo,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { toast } from 'sonner';
 
 import { reconnectEdgeEnd } from '@/lib/actions';
 import { edgeTypeLabel } from '@/lib/customTypes';
+import { pathCornerPoints, pinRouteEnds, routeWaypoints } from '@/lib/orthogonalSegments';
+import { computeSelfLoop, type SelfLoopGeometry, selfLoopSide } from '@/lib/selfLoop';
 import { cn } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { type EdgeRouting, useUiStore } from '@/store/uiStore';
@@ -46,6 +56,7 @@ import {
   polylineCrossesBoxes,
 } from './orthogonalRoutes';
 import { ReconnectSnapIndicator } from './ReconnectSnapIndicator';
+import { SegmentHandles } from './SegmentHandles';
 import { useEdgeBridges } from './useEdgeBridges';
 import { useEdgeObstacles } from './useEdgeObstacles';
 import { useLabelObstacles } from './useLabelObstacles';
@@ -207,6 +218,75 @@ function buildEdgePath(
   }
 }
 
+/** How far (flow px) a connection bows out when another one runs the opposite way between the same cards. */
+const PARALLEL_OFFSET = 36;
+
+/** Bend point that pushes a curve sideways, so A→B and B→A are not drawn on top of each other. */
+function parallelControlPoint(
+  params: { sourceX: number; sourceY: number; targetX: number; targetY: number },
+  side: number,
+): XYPosition {
+  const dx = params.targetX - params.sourceX;
+  const dy = params.targetY - params.sourceY;
+  const length = Math.hypot(dx, dy) || 1;
+  // The perpendicular flips with the direction, so the two opposite lines bow to opposite sides.
+  return {
+    x: (params.sourceX + params.targetX) / 2 + (-dy / length) * PARALLEL_OFFSET * side,
+    y: (params.sourceY + params.targetY) / 2 + (dx / length) * PARALLEL_OFFSET * side,
+  };
+}
+
+interface InlineLabelEditorProps {
+  edgeId: string;
+  initial: string;
+  x: number;
+  y: number;
+  color: string;
+}
+
+/** Text box typed straight onto the line (Enter saves, Esc cancels). */
+function InlineLabelEditor({ edgeId, initial, x, y, color }: InlineLabelEditorProps): React.JSX.Element {
+  const [draft, setDraft] = useState(initial);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+
+  useEffect(() => {
+    inputRef.current?.select();
+  }, []);
+
+  function finish(save: boolean): void {
+    if (done.current) return;
+    done.current = true;
+    const next = draft.trim().slice(0, 200);
+    if (save && next !== initial) {
+      useGraphStore.getState().updateEdge(edgeId, { label: next });
+    }
+    useUiStore.getState().setEditingEdgeId(null);
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLInputElement>): void {
+    event.stopPropagation();
+    if (event.key === 'Enter') finish(true);
+    if (event.key === 'Escape') finish(false);
+  }
+
+  return (
+    <input
+      ref={inputRef}
+      aria-label="Connection label"
+      data-export-ignore="true"
+      className="nodrag nopan pointer-events-auto absolute w-44 rounded-md border-2 bg-card px-2 py-1 text-center text-xs font-semibold text-card-foreground shadow-md outline-none"
+      style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, borderColor: color }}
+      value={draft}
+      maxLength={200}
+      placeholder="Label…"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => finish(true)}
+      onKeyDown={handleKeyDown}
+    />
+  );
+}
+
 function ConnectionEdgeLineComponent({
   id,
   source,
@@ -225,8 +305,10 @@ function ConnectionEdgeLineComponent({
   const showLineBridges = useUiStore((state) => state.showLineBridges);
   const resolveEdgeColor = useEdgeColorResolver();
   const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
+  const isEditingLabel = useUiStore((state) => state.editingEdgeId === id);
   const routing = data?.connection.routing ?? edgeRouting;
-  const obstacles = useEdgeObstacles(source, target, ROUTED_SHAPES.has(routing));
+  const isSelfLoop = source === target;
+  const obstacles = useEdgeObstacles(source, target, ROUTED_SHAPES.has(routing) && !isSelfLoop);
   const [draggingPoint, setDraggingPoint] = useState<{ x: number; y: number } | null>(null);
   const [draggingAnchor, setDraggingAnchor] = useState<{
     end: 'source' | 'target';
@@ -237,11 +319,20 @@ function ConnectionEdgeLineComponent({
     index: number;
     point: XYPosition;
   } | null>(null);
+  const [draggingSegment, setDraggingSegment] = useState<XYPosition[] | null>(null);
 
   const connection = data?.connection;
-  const labelLines = connection ? edgeLabelLines(connection, showEdgeFlow) : [];
+  const locked = Boolean(connection?.locked);
+  const viaId = connection?.via ?? null;
+  // Undefined when there is no via node or it no longer exists on the sheet.
+  const viaTitle = useGraphStore((state) =>
+    viaId ? state.nodes.find((node) => node.id === viaId)?.title : undefined,
+  );
+  const viaLine = viaTitle === undefined ? null : `via ${viaTitle.trim() || 'Untitled'}`;
+  const textLines = connection ? edgeLabelLines(connection, showEdgeFlow) : [];
+  const labelLines = viaLine ? [...textLines, viaLine] : textLines;
   const showBadge = labelLines.length > 0;
-  const labelObstacles = useLabelObstacles(source, target, showBadge);
+  const labelObstacles = useLabelObstacles(source, target, showBadge && !isSelfLoop);
 
   const ready = Boolean(
     connection && sourceNode?.measured.width && targetNode?.measured.width,
@@ -260,7 +351,11 @@ function ConnectionEdgeLineComponent({
 
   let floatingParams: ReturnType<typeof getFloatingEdgeParams> | null = null;
   let route: { points: XYPosition[] | null; labelSegment?: number } = { points: null };
-  if (ready && sourceNode && targetNode) {
+  let selfLoop: SelfLoopGeometry | null = null;
+  if (ready && sourceNode && targetNode && isSelfLoop) {
+    floatingParams = getFloatingEdgeParams(sourceNode, targetNode, sourceAnchor, targetAnchor);
+    selfLoop = computeSelfLoop(nodeBox(sourceNode), selfLoopSide(sourceAnchor, targetAnchor));
+  } else if (ready && sourceNode && targetNode) {
     floatingParams = getFloatingEdgeParams(sourceNode, targetNode, sourceAnchor, targetAnchor);
     route = computeRoutePoints({
       routing,
@@ -273,10 +368,11 @@ function ConnectionEdgeLineComponent({
       waypoints,
     });
   }
-  const routePoints = route.points && route.points.length >= 2 ? route.points : null;
-  // Straight and right-angled lines take part in bridges; curves are skipped.
+  const computedRoute = route.points && route.points.length >= 2 ? route.points : null;
+  const routePoints = draggingSegment ?? computedRoute;
+  // Straight and right-angled lines take part in bridges; curves (and self-loops) are skipped.
   let bridgeLine: XYPosition[] | null = routePoints;
-  if (!bridgeLine && floatingParams && routing === 'straight' && !activeControl) {
+  if (!bridgeLine && floatingParams && routing === 'straight' && !activeControl && !isSelfLoop) {
     bridgeLine = [
       { x: floatingParams.sourceX, y: floatingParams.sourceY },
       { x: floatingParams.targetX, y: floatingParams.targetY },
@@ -295,7 +391,18 @@ function ConnectionEdgeLineComponent({
   let path: string;
   let labelX: number;
   let labelY: number;
-  if (routePoints) {
+  if (selfLoop) {
+    params = {
+      ...floatingParams,
+      sourceX: selfLoop.start.x,
+      sourceY: selfLoop.start.y,
+      targetX: selfLoop.end.x,
+      targetY: selfLoop.end.y,
+    };
+    path = selfLoop.path;
+    labelX = selfLoop.apex.x;
+    labelY = selfLoop.apex.y;
+  } else if (routePoints) {
     const first = routePoints[0];
     const last = routePoints[routePoints.length - 1];
     params = {
@@ -317,11 +424,16 @@ function ConnectionEdgeLineComponent({
   } else if (bridgeLine && bridges.length > 0) {
     [path, labelX, labelY] = buildRoundedPolylinePath(bridgeLine, 10, undefined, bridges);
   } else {
-    [path, labelX, labelY] = buildEdgePath(routing as CurveRouting, params, activeControl);
+    // A second connection the other way between the same cards bows out instead of overlapping.
+    const parallelSide = data?.parallelSide ?? 0;
+    const control =
+      activeControl ??
+      (parallelSide !== 0 && routing !== 'smoothstep' ? parallelControlPoint(params, parallelSide) : null);
+    [path, labelX, labelY] = buildEdgePath(routing as CurveRouting, params, control);
   }
-  // Keep the label off cards, unless the person is placing it by hand.
+  // Keep the label off cards, unless the person is placing it by hand (a loop's label sits at its apex).
   const labelPlacedByHand = !ROUTED_SHAPES.has(routing) && Boolean(activeControl);
-  if (showBadge && !draggingPoint && !labelPlacedByHand) {
+  if (showBadge && !draggingPoint && !labelPlacedByHand && !selfLoop) {
     const placed = placeLabelClear({
       anchor: { x: labelX, y: labelY },
       size: estimateLabelSize(labelLines),
@@ -340,14 +452,87 @@ function ConnectionEdgeLineComponent({
   }
   const isAnimated = connection.style === 'animated';
   const strokeWidth = selected ? 3 : 2;
-  const canDragBend = routing !== 'smart';
+  // Locked lines keep their shape; anything that edits them is hidden or ignored.
+  const canEdit = !readOnly && !locked;
+  const canDragBend = routing !== 'smart' && !locked && !isSelfLoop;
   let bendHint = 'Drag to move/bend this line';
-  if (routing === 'l-shape') {
+  if (locked) {
+    bendHint = 'Locked · Click to select';
+  } else if (isSelfLoop) {
+    bendHint = 'Loops back to the same card · Drag an end along the card to move the loop';
+  } else if (routing === 'l-shape') {
     bendHint = 'Drag to flip the bend corner';
   } else if (routing === 'z-shape') {
     bendHint = 'Drag to move the middle segment';
   } else if (routing === 'smart') {
     bendHint = 'Routed automatically around cards · Click to select';
+  }
+
+  // Right-angled lines show handles on their middle segments while selected.
+  let segmentRoute: XYPosition[] | null = null;
+  if (draggingSegment) {
+    segmentRoute = draggingSegment;
+  } else if (selected && canEdit && !selfLoop) {
+    if (computedRoute && ROUTED_SHAPES.has(routing)) {
+      segmentRoute = computedRoute;
+    } else if (routing === 'smoothstep' && !activeControl) {
+      // With no corner rounding, every number in the smooth-step path is a corner of the line.
+      segmentRoute = pathCornerPoints(getSmoothStepPath({ ...params, borderRadius: 0 })[0]);
+    }
+  }
+
+  /**
+   * Saves a dragged segment as one undo step: Z-shapes move their middle segment, Smart lines get
+   * the new corners as bend points, and other right-angled lines become Smart lines through their
+   * corners with both ends pinned where they are.
+   */
+  function commitSegmentDrag(points: XYPosition[], segmentIndex: number): void {
+    if (!sourceNode || !targetNode) {
+      return;
+    }
+    const historyKey = `edge:${id}:segment`;
+    const graph = useGraphStore.getState();
+    if (routing === 'z-shape') {
+      const a = points[segmentIndex];
+      const b = points[segmentIndex + 1];
+      graph.updateEdge(
+        id,
+        { controlPoint: { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) } },
+        historyKey,
+      );
+      return;
+    }
+    if (routing === 'smart') {
+      const nextWaypoints = routeWaypoints(points);
+      if (!nextWaypoints) {
+        toast.info('This line has too many bends to keep — clear its bend points first.');
+        return;
+      }
+      graph.updateEdge(
+        id,
+        { waypoints: nextWaypoints.length > 0 ? nextWaypoints : null },
+        historyKey,
+      );
+      return;
+    }
+    const pinned = pinRouteEnds(points, nodeBox(sourceNode), nodeBox(targetNode));
+    const nextWaypoints = pinned ? routeWaypoints(pinned.points) : null;
+    if (!pinned || !nextWaypoints) {
+      console.warn('Could not keep the dragged line segment', { edgeId: id, routing });
+      toast.info('This line could not keep that shape.');
+      return;
+    }
+    graph.updateEdge(
+      id,
+      {
+        routing: 'smart',
+        waypoints: nextWaypoints,
+        sourceAnchor: pinned.sourceAnchor,
+        targetAnchor: pinned.targetAnchor,
+        controlPoint: null,
+      },
+      historyKey,
+    );
   }
 
   const hasLabel = connection.label.trim().length > 0;
@@ -409,7 +594,7 @@ function ConnectionEdgeLineComponent({
     end: 'source' | 'target',
     event: ReactPointerEvent<HTMLElement>,
   ): void {
-    if (readOnly || !sourceNode || !targetNode) {
+    if (!canEdit || !sourceNode || !targetNode) {
       return;
     }
     event.stopPropagation();
@@ -492,6 +677,7 @@ function ConnectionEdgeLineComponent({
       <button
         key={end}
         type="button"
+        data-export-ignore="true"
         className={cn(
           'nodrag nopan pointer-events-auto absolute size-3.5 cursor-move rounded-full border-2 bg-card shadow',
           pinned && 'bg-primary',
@@ -529,7 +715,7 @@ function ConnectionEdgeLineComponent({
           strokeDasharray: broken ? '3 6' : strokeDashFor(connection.style),
           opacity: dimmed ? 0.12 : 1,
           transition:
-            draggingPoint || draggingAnchor || draggingWaypoint
+            draggingPoint || draggingAnchor || draggingWaypoint || draggingSegment
               ? 'none'
               : 'opacity 200ms ease, stroke-width 150ms ease',
         }}
@@ -556,10 +742,21 @@ function ConnectionEdgeLineComponent({
             color={color}
           />
         )}
+        {isEditingLabel && canEdit && (
+          <InlineLabelEditor
+            edgeId={id}
+            initial={connection.label}
+            x={labelX}
+            y={labelY}
+            color={color}
+          />
+        )}
         <div
+          data-edge-label={id}
           className={cn(
             'nodrag nopan pointer-events-auto absolute flex flex-col items-center gap-1',
             dimmed && 'opacity-15',
+            isEditingLabel && canEdit && 'invisible',
           )}
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
@@ -569,14 +766,18 @@ function ConnectionEdgeLineComponent({
             <div
               onPointerDown={handleDragStart}
               onDoubleClick={(event) => {
-                if (!readOnly && connection.controlPoint) {
-                  event.stopPropagation();
+                if (!canEdit) return;
+                event.stopPropagation();
+                // Alt+double-click resets a hand-bent curve; a plain double-click edits the label.
+                if (event.altKey && connection.controlPoint) {
                   useGraphStore.getState().updateEdge(id, { controlPoint: null });
+                  return;
                 }
+                useUiStore.getState().setEditingEdgeId(id);
               }}
               className={cn(
-                'max-w-[240px] space-y-0.5 rounded-lg border bg-card/95 px-2.5 py-1 text-center shadow-sm backdrop-blur-sm transition-shadow',
-                !readOnly && 'cursor-grab active:cursor-grabbing',
+                'flowforge-edge-label relative max-w-[240px] space-y-0.5 rounded-lg border bg-card/95 px-2.5 py-1 text-center shadow-sm backdrop-blur-sm transition-shadow',
+                canEdit && 'cursor-grab active:cursor-grabbing',
                 selected && 'ring-2 ring-primary',
               )}
               style={{ borderColor: color }}
@@ -585,9 +786,19 @@ function ConnectionEdgeLineComponent({
                   ? [edgeTypeLabel(connection, customEdgeTypes), connection.label, connection.whatFlows, connection.outcome]
                       .filter(Boolean)
                       .join(' — ')
-                  : `${edgeTypeLabel(connection, customEdgeTypes)} · ${bendHint} · Double-click to reset`
+                  : `${edgeTypeLabel(connection, customEdgeTypes)} · ${bendHint}${locked ? '' : ' · Double-click to edit the label · Alt+double-click to reset the curve'}`
               }
             >
+              {locked && (
+                <span
+                  className="absolute -right-1.5 -top-1.5 flex size-4 items-center justify-center rounded-full border bg-card shadow-sm"
+                  style={{ borderColor: color, color }}
+                  aria-label="Locked connection"
+                  data-export-ignore="true"
+                >
+                  <Lock className="size-2.5" aria-hidden />
+                </span>
+              )}
               {hasLabel && (
                 <div className="truncate text-xs font-semibold leading-tight" style={{ color }}>
                   {connection.label}
@@ -603,30 +814,57 @@ function ConnectionEdgeLineComponent({
                   ✦ {connection.outcome}
                 </div>
               )}
+              {viaLine && (
+                <div className="truncate text-[10px] italic leading-tight text-muted-foreground">
+                  {viaLine}
+                </div>
+              )}
             </div>
           ) : (
-            !readOnly &&
-            selected && (
-              <button
-                type="button"
-                onPointerDown={handleDragStart}
-                onDoubleClick={(event) => {
-                  if (connection.controlPoint) {
-                    event.stopPropagation();
-                    useGraphStore.getState().updateEdge(id, { controlPoint: null });
-                  }
-                }}
-                className="flex size-6 cursor-grab items-center justify-center rounded-full border bg-card shadow active:cursor-grabbing"
-                style={{ borderColor: color, color }}
-                title={`${bendHint} · Double-click to reset`}
-                aria-label={bendHint}
-              >
-                <Move className="size-3" />
-              </button>
-            )
+            <>
+              {locked && (
+                <span
+                  className="flex size-5 items-center justify-center rounded-full border bg-card shadow-sm"
+                  style={{ borderColor: color, color }}
+                  title="Locked connection · Unlock it in Details to edit"
+                  aria-label="Locked connection"
+                  data-export-ignore="true"
+                >
+                  <Lock className="size-3" aria-hidden />
+                </span>
+              )}
+              {canEdit && selected && !isSelfLoop && (
+                <button
+                  type="button"
+                  data-export-ignore="true"
+                  onPointerDown={handleDragStart}
+                  onDoubleClick={(event) => {
+                    if (connection.controlPoint) {
+                      event.stopPropagation();
+                      useGraphStore.getState().updateEdge(id, { controlPoint: null });
+                    }
+                  }}
+                  className="flex size-6 cursor-grab items-center justify-center rounded-full border bg-card shadow active:cursor-grabbing"
+                  style={{ borderColor: color, color }}
+                  title={`${bendHint} · Double-click to reset`}
+                  aria-label={bendHint}
+                >
+                  <Move className="size-3" />
+                </button>
+              )}
+            </>
           )}
         </div>
-        {!readOnly && selected && routing === 'smart' && routePoints && (
+        {segmentRoute && (
+          <SegmentHandles
+            route={segmentRoute}
+            color={color}
+            labelAt={{ x: labelX, y: labelY }}
+            onDragPreview={setDraggingSegment}
+            onCommit={commitSegmentDrag}
+          />
+        )}
+        {canEdit && selected && routing === 'smart' && routePoints && !draggingSegment && (
           <WaypointHandles
             edgeId={id}
             waypoints={savedWaypoints}
@@ -636,8 +874,8 @@ function ConnectionEdgeLineComponent({
             onDragPreview={setDraggingWaypoint}
           />
         )}
-        {!readOnly && selected && renderAnchorHandle('source')}
-        {!readOnly && selected && renderAnchorHandle('target')}
+        {canEdit && selected && renderAnchorHandle('source')}
+        {canEdit && selected && renderAnchorHandle('target')}
       </EdgeLabelRenderer>
     </>
   );

@@ -114,11 +114,16 @@ type BoardMeta = Pick<
   Board,
   | 'tabColor'
   | 'folder'
+  | 'locked'
   | 'freehandStrokes'
   | 'versions'
   | 'customNodeTypes'
   | 'customEdgeTypes'
   | 'healthRules'
+  | 'perspectives'
+  | 'decisions'
+  | 'tagStyles'
+  | 'draftOf'
   | 'votingSession'
 >;
 
@@ -127,11 +132,16 @@ function readBoardMeta(raw: string | undefined): BoardMeta {
   return {
     tabColor: meta.tabColor ?? null,
     folder: meta.folder ?? null,
+    locked: meta.locked ?? false,
     freehandStrokes: meta.freehandStrokes ?? [],
     versions: meta.versions ?? [],
     customNodeTypes: meta.customNodeTypes ?? [],
     customEdgeTypes: meta.customEdgeTypes ?? [],
     healthRules: meta.healthRules ?? [],
+    perspectives: meta.perspectives ?? [],
+    decisions: meta.decisions ?? [],
+    tagStyles: meta.tagStyles ?? [],
+    draftOf: meta.draftOf ?? null,
     votingSession: meta.votingSession ?? null,
   };
 }
@@ -178,6 +188,10 @@ const DEFAULT_NODE_PROPS: NodeProps = {
   reactors: {},
   sysMeta: null,
   customType: null,
+  linkedBoardId: null,
+  modelId: null,
+  hidden: false,
+  masterId: null,
 };
 
 function nodeProps(node: RoleNode): NodeProps {
@@ -190,7 +204,7 @@ function nodeProps(node: RoleNode): NodeProps {
 
 type EdgeProps = Pick<
   ConnectionEdge,
-  'sourceAnchor' | 'targetAnchor' | 'routing' | 'waypoints' | 'customType'
+  'sourceAnchor' | 'targetAnchor' | 'routing' | 'waypoints' | 'customType' | 'via' | 'locked'
 >;
 
 const DEFAULT_EDGE_PROPS: EdgeProps = {
@@ -199,6 +213,8 @@ const DEFAULT_EDGE_PROPS: EdgeProps = {
   routing: null,
   waypoints: null,
   customType: null,
+  via: null,
+  locked: false,
 };
 
 function toNode(row: NodeRow): RoleNode {
@@ -336,6 +352,10 @@ function buildNode(boardId: string, input: CreateNodeInput, actor: string): Role
     reactors: input.reactors ?? {},
     sysMeta: input.sysMeta ?? null,
     customType: input.customType ?? null,
+    linkedBoardId: input.linkedBoardId ?? null,
+    modelId: input.modelId ?? null,
+    hidden: input.hidden ?? false,
+    masterId: input.masterId ?? null,
     createdBy: input.createdBy ?? actor,
     updatedAt: nowIso(),
   };
@@ -361,6 +381,8 @@ function buildEdge(boardId: string, input: CreateEdgeInput, actor: string): Conn
     routing: input.routing ?? null,
     waypoints: input.waypoints ?? null,
     customType: input.customType ?? null,
+    via: input.via ?? null,
+    locked: input.locked ?? false,
     createdBy: input.createdBy ?? actor,
     updatedAt: nowIso(),
   };
@@ -508,6 +530,8 @@ export class BoardRepository {
         description: row.description,
         tabColor: meta.tabColor,
         folder: meta.folder,
+        locked: meta.locked,
+        draftOf: meta.draftOf,
         nodeCount: row.node_count,
         edgeCount: row.edge_count,
         ...(row.role ? { role: row.role } : {}),
@@ -642,11 +666,16 @@ export class BoardRepository {
           JSON.stringify({
             tabColor: input.tabColor ?? null,
             folder: input.folder ?? null,
+            locked: input.locked ?? false,
             freehandStrokes: input.freehandStrokes ?? [],
             versions: [],
             customNodeTypes: input.customNodeTypes ?? [],
             customEdgeTypes: input.customEdgeTypes ?? [],
             healthRules: input.healthRules ?? [],
+            perspectives: input.perspectives ?? [],
+            decisions: input.decisions ?? [],
+            tagStyles: input.tagStyles ?? [],
+            draftOf: input.draftOf ?? null,
           } satisfies BoardMeta),
           ownerId,
           timestamp,
@@ -669,11 +698,16 @@ export class BoardRepository {
     const meta: BoardMeta = {
       tabColor: patch.tabColor !== undefined ? patch.tabColor : current.tabColor,
       folder: patch.folder !== undefined ? patch.folder : current.folder,
+      locked: patch.locked ?? current.locked,
       freehandStrokes: patch.freehandStrokes ?? current.freehandStrokes,
       versions: patch.versions ?? current.versions,
       customNodeTypes: patch.customNodeTypes ?? current.customNodeTypes,
       customEdgeTypes: patch.customEdgeTypes ?? current.customEdgeTypes,
       healthRules: patch.healthRules ?? current.healthRules,
+      perspectives: patch.perspectives ?? current.perspectives,
+      decisions: patch.decisions ?? current.decisions,
+      tagStyles: patch.tagStyles ?? current.tagStyles,
+      draftOf: patch.draftOf !== undefined ? patch.draftOf : current.draftOf,
       votingSession:
         patch.votingSession !== undefined ? patch.votingSession : current.votingSession,
     };

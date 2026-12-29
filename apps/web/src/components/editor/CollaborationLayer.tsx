@@ -28,6 +28,7 @@ function RemoteCursors(): React.JSX.Element {
 
   return (
     <ViewportPortal>
+      <div data-export-ignore="true">
       {withCursor.map((peer) => {
         const color = colorForName(peer.name);
         const cursor = peer.cursor ?? { x: 0, y: 0 };
@@ -59,6 +60,7 @@ function RemoteCursors(): React.JSX.Element {
           </div>
         );
       })}
+      </div>
     </ViewportPortal>
   );
 }

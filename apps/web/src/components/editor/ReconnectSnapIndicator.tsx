@@ -17,7 +17,7 @@ export function ReconnectSnapIndicator({
   color,
 }: ReconnectSnapIndicatorProps): React.JSX.Element {
   return (
-    <>
+    <div className="contents" data-export-ignore="true">
       <div
         className="pointer-events-none absolute rounded-lg border-2 border-dashed"
         style={{
@@ -48,6 +48,6 @@ export function ReconnectSnapIndicator({
           />
         );
       })}
-    </>
+    </div>
   );
 }

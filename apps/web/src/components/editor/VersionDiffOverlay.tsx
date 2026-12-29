@@ -274,6 +274,7 @@ export function VersionDiffOverlay(): React.JSX.Element | null {
 
   return (
     <ViewportPortal>
+      <div data-export-role="diff">
       <div
         className="pointer-events-none absolute left-0 top-0"
         style={{ zIndex: 2000 }}
@@ -415,6 +416,7 @@ export function VersionDiffOverlay(): React.JSX.Element | null {
             />
           );
         })}
+      </div>
       </div>
     </ViewportPortal>
   );
