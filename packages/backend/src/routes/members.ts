@@ -23,7 +23,7 @@ import { readJson } from './readJson.js';
 /** Who a sheet is shared with. Everyone with access can see the list; only the owner changes it. */
 export function createMemberRouter(services: Services): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
-  const { activity, auth, boards, mailer } = services;
+  const { activity, auth, boards, mailer, plans, rateLimiter } = services;
 
   async function accessInfo(c: AppContext, boardId: string): Promise<BoardAccessInfo> {
     const role = await requireBoardRole(c, services, boardId, 'view');
@@ -75,6 +75,10 @@ export function createMemberRouter(services: Services): Hono<AppEnv> {
       throw new HttpError(400, 'You already own this sheet.');
     }
     const previousRole = await auth.getMemberRole(boardId, input.email);
+    if (previousRole === null) {
+      // Each new invite can send an email, so it is counted like one.
+      await rateLimiter.hit('shareSheet', `user:${c.get('user')?.id ?? ''}`);
+    }
     await auth.upsertMember(boardId, input.email, input.role, getActor(c));
     if (previousRole === null) {
       runInBackground(c, activity.record(boardId, getActivityActor(c), 'shared', { email: input.email, role: input.role }));
@@ -133,6 +137,7 @@ export function createMemberRouter(services: Services): Hono<AppEnv> {
     if (!newOwner.emailVerified) {
       throw new HttpError(409, `${email} has not confirmed their email address yet.`);
     }
+    await plans.assertCanOwnMoreSheets(newOwner.id, 1, `${email}'s`);
     await boards.transferOwnership(boardId, ownerEmail, newOwner, getActor(c));
     runInBackground(c, activity.record(boardId, getActivityActor(c), 'owner-changed', { from: ownerEmail, to: email }));
     return c.json(await accessInfo(c, boardId));

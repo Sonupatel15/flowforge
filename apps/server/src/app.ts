@@ -21,6 +21,8 @@ export interface ServerAppOptions {
   config: BackendConfig;
   events?: BoardEventBus;
   mailer?: Mailer | null;
+  /** Why `mailer` is null (shown in the Admin console). */
+  mailProblem?: string | null;
   /** Folder with the built web app. When present, it is served too (used by `pnpm start`). */
   staticDir?: string;
   fetch?: typeof fetch;
@@ -56,6 +58,7 @@ export async function createServerApp(options: ServerAppOptions): Promise<Hono<A
     events: options.events ?? new MemoryEventHub(),
     config: options.config,
     mailer: options.mailer ?? null,
+    mailProblem: options.mailProblem ?? null,
     fetch: options.fetch,
   });
 

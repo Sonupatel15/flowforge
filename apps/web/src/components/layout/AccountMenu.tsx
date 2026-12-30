@@ -6,10 +6,11 @@ import {
   Mail,
   MailWarning,
   MonitorSmartphone,
+  Shield,
   Trash2,
   UserRound,
 } from 'lucide-react';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { toast } from 'sonner';
 
 import {
@@ -33,6 +34,10 @@ import { api } from '@/lib/api';
 import { authApi, useSessionStore } from '@/lib/session';
 import { useUiStore } from '@/store/uiStore';
 
+const AdminConsoleDialog = lazy(() =>
+  import('@/components/dialogs/AdminConsoleDialog').then((m) => ({ default: m.AdminConsoleDialog })),
+);
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
 }
@@ -47,20 +52,30 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
   const [uploading, setUploading] = useState(false);
   const [devicesOpen, setDevicesOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminOpened, setAdminOpened] = useState(false);
 
   if (user) {
+    const plan = auth?.plan;
     const needsConfirmation = !user.emailVerified && Boolean(auth?.mailConfigured);
     const initial = (user.name || user.email).trim().charAt(0).toUpperCase();
 
     async function uploadBrowserSheets(): Promise<void> {
       setUploading(true);
       try {
-        const count = await api.uploadLocalBoards();
-        if (count === 0) {
+        const { copied, total, limitMessage } = await api.uploadLocalBoards();
+        if (total === 0) {
           toast.info('There are no sheets saved in this browser.');
           return;
         }
-        toast.success(`Copied ${count} sheet${count === 1 ? '' : 's'} to your account`);
+        if (limitMessage) {
+          toast.warning(`Copied ${copied} of ${total} sheets`, { description: limitMessage });
+          if (copied === 0) {
+            return;
+          }
+        } else {
+          toast.success(`Copied ${copied} sheet${copied === 1 ? '' : 's'} to your account`);
+        }
         window.location.replace('/');
       } catch (error) {
         toast.error('Could not copy the sheets', { description: errorText(error) });
@@ -71,7 +86,12 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
 
     return (
       <>
-        <DropdownMenu>
+        <DropdownMenu
+          onOpenChange={(open) => {
+            // Keeps the sheet count and plan current (sheets created or deleted since start-up).
+            if (open) void authApi.refreshSession().catch(() => undefined);
+          }}
+        >
           <Tooltip content={`Signed in as ${user.name || user.email}`} description={user.email}>
             <DropdownMenuTrigger asChild>
               <Button
@@ -93,6 +113,12 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
             <DropdownMenuLabel className="space-y-0.5">
               <div className="truncate">{user.name || user.email}</div>
               <div className="truncate text-xs font-normal text-muted-foreground">{user.email}</div>
+              {plan && (
+                <div className="text-xs font-normal text-muted-foreground">
+                  {plan.names.join(' + ')} plan · {plan.sheetsOwned}
+                  {plan.maxSheets === null ? ' sheets' : ` of ${plan.maxSheets} sheets`}
+                </div>
+              )}
             </DropdownMenuLabel>
             {needsConfirmation && (
               <DropdownMenuItem
@@ -131,6 +157,19 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
             <DropdownMenuItem onSelect={() => setDevicesOpen(true)}>
               <MonitorSmartphone /> Signed-in devices…
             </DropdownMenuItem>
+            {user.isAdmin && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() => {
+                    setAdminOpened(true);
+                    setAdminOpen(true);
+                  }}
+                >
+                  <Shield /> Admin console…
+                </DropdownMenuItem>
+              </>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => void authApi.signOut()}>
               <LogOut /> Sign out
@@ -144,6 +183,11 @@ export function AccountMenu({ readOnly }: { readOnly: boolean }): React.JSX.Elem
           </DropdownMenuContent>
         </DropdownMenu>
         <DevicesDialog open={devicesOpen} onOpenChange={setDevicesOpen} />
+        {adminOpened && (
+          <Suspense fallback={null}>
+            <AdminConsoleDialog open={adminOpen} onOpenChange={setAdminOpen} />
+          </Suspense>
+        )}
         <DeleteAccountDialog
           open={deleteOpen}
           hasPassword={user.hasPassword !== false}

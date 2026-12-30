@@ -34,6 +34,9 @@ new_sqlite_classes = ["BoardRoom"]
 APP_URL = "https://flowforge.sonupatel.dev"
 # OAuth Web client id from Google Cloud (…apps.googleusercontent.com). Empty = Google button hidden.
 GOOGLE_CLIENT_ID = ""
+# Site administrators (Account menu → Admin console), comma-separated. Only counts for a confirmed
+# address. While emails are off, sign-ups count as confirmed, so register this address yourself first.
+ADMIN_EMAILS = ""
 
 # ---------------------------------------------------------------------------------------------
 # WORKER PREVIEWS for pull requests / non-main branches (same `flowforge` Worker, per-PR URLs).
@@ -47,6 +50,7 @@ GOOGLE_CLIENT_ID = ""
 [previews.vars]
 APP_URL = ""            # empty = links in emails use the preview's own address
 GOOGLE_CLIENT_ID = ""
+ADMIN_EMAILS = "pes1202102354@pesu.pes.edu"
 
 [[previews.d1_databases]]
 binding = "DB"

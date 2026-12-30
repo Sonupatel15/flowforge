@@ -1,9 +1,12 @@
+import type { PlanLimits } from '@flowforge/shared';
 import type { Context } from 'hono';
 
 import type { ActivityActor, ActivityRepository } from './activityRepository.js';
 import type { AuthRepository, StoredUser } from './auth/authRepository.js';
 import type { BoardEventBus } from './events.js';
 import type { Mailer } from './mail/mailer.js';
+import type { PlanRepository } from './plans/planRepository.js';
+import type { RateLimiter } from './rateLimit.js';
 import type { BoardRepository } from './repository.js';
 
 const MAX_ACTOR_LENGTH = 80;
@@ -23,6 +26,15 @@ export interface BackendConfig {
   appUrl: string | null;
   /** PBKDF2 rounds for new password hashes (max 100 000 on Cloudflare). */
   passwordHashIterations: number;
+  /**
+   * Site administrators by email (ADMIN_EMAILS). Only counts once the address is confirmed, so
+   * nobody becomes admin by signing up with someone else's address.
+   */
+  adminEmails?: string[];
+  /** Defaults to APP_CONFIG.rateLimits.enabled; tests turn it off. */
+  rateLimitsEnabled?: boolean;
+  /** Defaults to APP_CONFIG.defaultPlan.limits; tests use small limits. */
+  defaultPlanLimits?: PlanLimits;
 }
 
 export interface Services {
@@ -31,6 +43,10 @@ export interface Services {
   activity: ActivityRepository;
   events: BoardEventBus;
   mailer: Mailer | null;
+  /** Why emails are off (shown in the Admin console); null when they work or the reason is unknown. */
+  mailProblem: string | null;
+  plans: PlanRepository;
+  rateLimiter: RateLimiter;
   config: BackendConfig;
   fetch: typeof fetch;
 }
@@ -85,6 +101,26 @@ export function runInBackground(c: AppContext, task: unknown): void {
   } catch {
     // No execution context outside Workers; the promise is already running.
   }
+}
+
+/** ADMIN_EMAILS ("a@x.org, b@y.org") as lower-case addresses. */
+export function parseAdminEmails(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(/[,;\s]+/)
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.includes('@'));
+}
+
+/** Site administrator: the stored role, or a confirmed address listed in ADMIN_EMAILS. */
+export function isAdminUser(user: StoredUser | null, config: BackendConfig): boolean {
+  if (!user || user.disabled) {
+    return false;
+  }
+  return user.role === 'admin' || isAdminByConfig(user, config);
+}
+
+export function isAdminByConfig(user: StoredUser, config: BackendConfig): boolean {
+  return user.emailVerified && (config.adminEmails ?? []).includes(user.email.toLowerCase());
 }
 
 /** Origin for emailed links. */

@@ -10,6 +10,7 @@ import {
   MAX_PBKDF2_ITERATIONS,
   MemoryEventHub,
   type OpenTlsSocket,
+  parseAdminEmails,
   parseMailSenders,
 } from '@flowforge/backend';
 import { connect } from 'cloudflare:sockets';
@@ -42,6 +43,8 @@ export interface Env {
   PASSWORD_HASH_ITERATIONS?: string;
   /** "false" turns accounts off entirely (not recommended on a public deployment). */
   AUTH_ENABLED?: string;
+  /** Text variable: comma-separated site administrators (they get the Admin console). */
+  ADMIN_EMAILS?: string;
 }
 
 /** Free-plan friendly default: PBKDF2 CPU time counts against the per-request CPU limit. */
@@ -69,13 +72,27 @@ function readConfig(env: Env): BackendConfig {
       Number.isFinite(iterations) && iterations > 0
         ? Math.min(iterations, MAX_PBKDF2_ITERATIONS)
         : DEFAULT_WORKER_HASH_ITERATIONS,
+    adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
   };
 }
 
-function readMailer(env: Env): Mailer | null {
+interface MailSetup {
+  mailer: Mailer | null;
+  /** Why emails are off; shown in the Admin console. */
+  problem: string | null;
+}
+
+function readMailer(env: Env): MailSetup {
+  if (!env.MAIL_SENDERS?.trim()) {
+    const problem =
+      'MAIL_SENDERS is not set for this deployment. Add it as a Secret on this Worker ' +
+      '(previews read it from the Previews base configuration), then redeploy.';
+    console.warn(`[flowforge] Emails disabled: ${problem}`);
+    return { mailer: null, problem };
+  }
   try {
     const port = Number.parseInt(env.MAIL_SMTP_PORT ?? '', 10);
-    return createSmtpMailer(
+    const mailer = createSmtpMailer(
       {
         senders: parseMailSenders(env.MAIL_SENDERS),
         smtpHost: env.MAIL_SMTP_HOST?.trim() || DEFAULT_SMTP_HOST,
@@ -83,10 +100,12 @@ function readMailer(env: Env): Mailer | null {
       },
       openCloudflareTlsSocket,
     );
+    return { mailer, problem: null };
   } catch (error) {
     // Sign-in keeps working; only emails are off. The message never contains a password.
-    console.error(`[flowforge] Emails disabled: ${error instanceof Error ? error.message : error}`);
-    return null;
+    const problem = error instanceof Error ? error.message : String(error);
+    console.error(`[flowforge] Emails disabled: ${problem}`);
+    return { mailer: null, problem };
   }
 }
 
@@ -102,7 +121,8 @@ function apiFor(env: Env): Hono<AppEnv> {
     const events: BoardEventBus = env.BOARD_ROOMS
       ? new DurableObjectEventBus(env.BOARD_ROOMS)
       : new MemoryEventHub();
-    api = createApiApp({ db, events, config: readConfig(env), mailer: readMailer(env) });
+    const mail = readMailer(env);
+    api = createApiApp({ db, events, config: readConfig(env), mailer: mail.mailer, mailProblem: mail.problem });
   }
   return api;
 }

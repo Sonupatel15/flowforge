@@ -5,13 +5,26 @@ import { toast } from 'sonner';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { navigateHome, navigateToBoard } from '../router';
+import { useSessionStore } from '../session';
 import type { ArchitectureTemplate } from '../systemDesignLibrary';
 import { createId } from '../utils';
 import { errorMessage } from './shared';
 
 /* ---------- Boards ---------- */
+
+/** A guest at the browser sheet limit gets a "Sign in" button on the error toast. */
+function toastCreateSheetError(title: string, error: unknown): void {
+  const { auth, user } = useSessionStore.getState();
+  const canSignIn = error instanceof ApiError && error.code === 'sheet-limit' && auth?.enabled && !user;
+  toast.error(title, {
+    description: errorMessage(error),
+    ...(canSignIn
+      ? { action: { label: 'Sign in', onClick: () => useSessionStore.getState().openDialog('sign-in') } }
+      : {}),
+  });
+}
 
 export async function createBoard(name: string): Promise<void> {
   try {
@@ -19,7 +32,7 @@ export async function createBoard(name: string): Promise<void> {
     navigateToBoard(board.id);
     toast.success(`Created “${board.name}”`);
   } catch (error) {
-    toast.error('Could not create the sheet', { description: errorMessage(error) });
+    toastCreateSheetError('Could not create the sheet', error);
   }
 }
 
@@ -36,7 +49,7 @@ export async function createBoardFromTemplate(template: ArchitectureTemplate): P
     navigateToBoard(board.id);
     toast.success(`Created sheet from “${template.name}”`);
   } catch (error) {
-    toast.error('Could not create sheet from template', { description: errorMessage(error) });
+    toastCreateSheetError('Could not create sheet from template', error);
   }
 }
 
@@ -46,7 +59,7 @@ export async function duplicateBoardById(boardId: string): Promise<void> {
     navigateToBoard(copy.id);
     toast.success(`Duplicated as “${copy.name}”`);
   } catch (error) {
-    toast.error('Could not duplicate sheet', { description: errorMessage(error) });
+    toastCreateSheetError('Could not duplicate sheet', error);
   }
 }
 

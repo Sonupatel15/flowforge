@@ -7,6 +7,7 @@ import {
   DEFAULT_SMTP_PORT,
   type MailSender,
   MAX_PBKDF2_ITERATIONS,
+  parseAdminEmails,
   parseMailSenders,
 } from '@flowforge/backend';
 import dotenv from 'dotenv';
@@ -58,6 +59,7 @@ export function readBackendConfig(): BackendConfig {
     googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
     appUrl: process.env.APP_URL?.trim() || null,
     passwordHashIterations: readPositiveInt('PASSWORD_HASH_ITERATIONS', MAX_PBKDF2_ITERATIONS),
+    adminEmails: parseAdminEmails(process.env.ADMIN_EMAILS),
   };
 }
 

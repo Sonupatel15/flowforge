@@ -97,7 +97,11 @@ export type SaveChangesInput = z.infer<typeof SaveChangesInputSchema>;
 export type CreateCommentInput = z.infer<typeof CreateCommentInputSchema>;
 export type UpdateCommentInput = z.infer<typeof UpdateCommentInputSchema>;
 
+/** Machine-readable reason for some errors, so the web app can offer the right next step. */
+export type ApiErrorCode = 'sheet-limit' | 'rate-limited' | 'account-suspended';
+
 export interface ApiErrorBody {
   error: string;
   details?: Array<{ path: string; message: string }>;
+  code?: ApiErrorCode;
 }

@@ -1,4 +1,5 @@
 import {
+  APP_CONFIG,
   type AuthSession,
   ChangeEmailInputSchema,
   ChangePasswordInputSchema,
@@ -31,21 +32,25 @@ import {
   passwordResetEmail,
   verifyEmailMessage,
 } from '../mail/mailer.js';
+import { clientAddress } from '../rateLimit.js';
 import {
   type AppContext,
   type AppEnv,
   appOrigin,
+  isAdminUser,
   runInBackground,
   type Services,
 } from '../requestContext.js';
 import { readJson } from './readJson.js';
 
 export const SESSION_COOKIE = 'ff_session';
-const RESET_VALID_MS = 60 * 60 * 1000;
-const VERIFY_VALID_MS = 24 * 60 * 60 * 1000;
-const EMAIL_CHANGE_VALID_MS = 24 * 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const RESET_VALID_MS = APP_CONFIG.auth.resetLinkMinutes * MINUTE_MS;
+const VERIFY_VALID_MS = APP_CONFIG.auth.verifyLinkHours * HOUR_MS;
+const EMAIL_CHANGE_VALID_MS = APP_CONFIG.auth.emailChangeLinkHours * HOUR_MS;
 /** Minimum gap between two reset / verification emails to the same account. */
-const EMAIL_THROTTLE_MS = 60 * 1000;
+const EMAIL_THROTTLE_MS = APP_CONFIG.auth.emailThrottleSeconds * 1000;
 
 /** Reads the session cookie and puts the signed-in user (or null) on the context. */
 export function sessionMiddleware(services: Services) {
@@ -55,7 +60,8 @@ export function sessionMiddleware(services: Services) {
     const token = services.config.authEnabled ? getCookie(c, SESSION_COOKIE) : undefined;
     if (token) {
       const session = await services.auth.findSession(token);
-      if (session) {
+      // A suspended account's sessions are deleted when it is suspended; this is a second guard.
+      if (session && !session.user.disabled) {
         user = session.user;
         sessionId = session.id;
         if (AuthRepository.needsLastSeenRefresh(session.lastSeenAt)) {
@@ -77,20 +83,33 @@ function isHttps(c: AppContext): boolean {
 
 export function createAuthRouter(services: Services): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
-  const { auth, config, mailer } = services;
+  const { auth, config, mailer, plans, rateLimiter } = services;
   // Without mail there is no way to prove an address, so accounts count as confirmed.
   const requireVerification = mailer !== null;
 
-  function session(user: StoredUser | null): AuthSession {
-    return {
+  async function session(user: StoredUser | null): Promise<AuthSession> {
+    const base: AuthSession = {
       enabled: config.authEnabled,
       googleClientId: config.authEnabled ? config.googleClientId : null,
       mailConfigured: mailer !== null,
-      user: user ? publicUser(user) : null,
+      user: null,
+    };
+    if (!user) {
+      return base;
+    }
+    return {
+      ...base,
+      user: { ...publicUser(user), isAdmin: isAdminUser(user, config) },
+      plan: await plans.accountPlan(user.id),
     };
   }
 
   async function signIn(c: AppContext, user: StoredUser): Promise<Response> {
+    if (user.disabled) {
+      throw new HttpError(403, 'This account is suspended. Contact the administrator of this site.', {
+        code: 'account-suspended',
+      });
+    }
     const { token, expiresAt } = await auth.createSession(user.id, c.req.header('user-agent') ?? '');
     setCookie(c, SESSION_COOKIE, token, {
       path: '/',
@@ -100,7 +119,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
       maxAge: SESSION_DAYS * 24 * 60 * 60,
       expires: expiresAt,
     });
-    return c.json(session(user));
+    return c.json(await session(user));
   }
 
   async function sendVerification(c: AppContext, user: StoredUser): Promise<void> {
@@ -130,12 +149,13 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     await next();
   });
 
-  router.get('/session', (c) => {
+  router.get('/session', async (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(session(c.get('user')));
+    return c.json(await session(c.get('user')));
   });
 
   router.post('/signup', async (c) => {
+    await rateLimiter.hit('signUp', clientAddress(c));
     const input = SignUpInputSchema.parse(await readJson(c));
     const existing = await auth.findUserByEmail(input.email);
     if (existing) {
@@ -159,6 +179,8 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
 
   router.post('/signin', async (c) => {
     const input = SignInInputSchema.parse(await readJson(c));
+    await rateLimiter.hit('signIn', clientAddress(c));
+    await rateLimiter.hit('signInPerEmail', input.email);
     const user = await auth.findUserByEmail(input.email);
     const valid = user?.passwordHash
       ? await verifyPassword(input.password, user.passwordHash)
@@ -173,6 +195,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     if (!config.googleClientId) {
       throw new HttpError(404, 'Google sign-in is not configured on this server.');
     }
+    await rateLimiter.hit('googleSignIn', clientAddress(c));
     const { credential } = GoogleSignInInputSchema.parse(await readJson(c));
     const profile = await verifyGoogleIdToken(credential, config.googleClientId, services.fetch);
     let user = await auth.findUserByGoogleSub(profile.sub);
@@ -201,7 +224,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
       await auth.deleteSession(token);
     }
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.json(session(null));
+    return c.json(await session(null));
   });
 
   router.patch('/profile', async (c) => {
@@ -211,7 +234,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     }
     const changes = UpdateProfileInputSchema.parse(await readJson(c));
     await auth.updateProfile(user.id, changes);
-    return c.json(session(await auth.findUserById(user.id)));
+    return c.json(await session(await auth.findUserById(user.id)));
   });
 
   /** Always answers 204 so the form does not reveal which emails have accounts. */
@@ -220,6 +243,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     if (!mailer) {
       throw new HttpError(503, 'Password reset emails are not set up on this server yet.');
     }
+    await rateLimiter.hit('sendEmail', clientAddress(c));
     const user = await auth.findUserByEmail(email);
     if (user && !(await throttled(user.id, 'reset'))) {
       const token = await auth.createAuthToken(user.id, 'reset', RESET_VALID_MS);
@@ -230,6 +254,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
   });
 
   router.post('/reset', async (c) => {
+    await rateLimiter.hit('resetPassword', clientAddress(c));
     const input = ResetPasswordInputSchema.parse(await readJson(c));
     const userId = await auth.consumeAuthToken(input.token, 'reset');
     const user = userId ? await auth.findUserById(userId) : null;
@@ -326,6 +351,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     if (!mailer) {
       throw new HttpError(503, 'Changing your email needs emails, which are not set up on this server yet.');
     }
+    await rateLimiter.hit('sendEmail', `user:${user.id}`);
     if (user.passwordHash) {
       const valid = input.password ? await verifyPassword(input.password, user.passwordHash) : false;
       if (!valid) {
@@ -380,7 +406,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     }
     await auth.deleteUser(user);
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.json(session(null));
+    return c.json(await session(null));
   });
 
   router.post('/verify/resend', async (c) => {
@@ -391,6 +417,7 @@ export function createAuthRouter(services: Services): Hono<AppEnv> {
     if (!mailer) {
       throw new HttpError(503, 'Emails are not set up on this server yet.');
     }
+    await rateLimiter.hit('sendEmail', `user:${user.id}`);
     if (!user.emailVerified && !(await throttled(user.id, 'verify'))) {
       runInBackground(c, sendVerification(c, user));
     }
