@@ -22,7 +22,7 @@ import { readJson } from './readJson.js';
 
 export function createBoardRouter(services: Services): Hono<AppEnv> {
   const router = new Hono<AppEnv>();
-  const { activity, boards, events } = services;
+  const { activity, boards, events, plans, rateLimiter } = services;
 
   function announce(c: AppContext, boardId: string, actor: string | null): void {
     runInBackground(
@@ -42,6 +42,10 @@ export function createBoardRouter(services: Services): Hono<AppEnv> {
   router.post('/', async (c) => {
     const input = CreateBoardInputSchema.parse(await readJson(c));
     const owner = ownerForNewBoard(c, services);
+    if (owner) {
+      await rateLimiter.hit('createSheet', `user:${owner}`);
+      await plans.assertCanOwnMoreSheets(owner);
+    }
     const board = await boards.createBoard(input, getActor(c), owner);
     runInBackground(c, activity.record(board.id, getActivityActor(c), 'created', { name: board.name }));
     return c.json(board, 201);

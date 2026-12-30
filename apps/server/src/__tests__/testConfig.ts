@@ -8,6 +8,8 @@ export const LOCAL_CONFIG: BackendConfig = {
   appUrl: null,
   // Low on purpose: keeps the tests fast. Production uses up to 100 000.
   passwordHashIterations: 1_000,
+  // Tests sign up many accounts from one address; rateLimit tests turn it back on.
+  rateLimitsEnabled: false,
 };
 
 /** A public deployment: nothing is reachable without signing in. */

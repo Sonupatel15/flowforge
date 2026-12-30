@@ -33,7 +33,10 @@ export const DEFAULT_SMTP_HOST = 'smtp.gmail.com';
 export const DEFAULT_SMTP_PORT = 465;
 export const DEFAULT_DISPLAY_NAME = 'FlowForge';
 
-/** Parses MAIL_SENDERS. Returns [] when unset; throws with a clear message when malformed. */
+/**
+ * Parses MAIL_SENDERS. Returns [] when unset; throws with a clear message when malformed.
+ * Also accepts a single sender object (no [ ]) and a value pasted with an extra layer of quotes.
+ */
 export function parseMailSenders(raw: string | undefined): MailSender[] {
   if (!raw || !raw.trim()) {
     return [];
@@ -41,13 +44,24 @@ export function parseMailSenders(raw: string | undefined): MailSender[] {
   let value: unknown;
   try {
     value = JSON.parse(raw);
+    if (typeof value === 'string') {
+      value = JSON.parse(value);
+    }
   } catch {
-    throw new Error('MAIL_SENDERS is not valid JSON (expected an array of senders).');
+    throw new Error(
+      'MAIL_SENDERS is not valid JSON (expected an array of senders). Check for curly quotes or a missing bracket.',
+    );
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    value = [value];
   }
   const parsed = z.array(SenderSchema).min(1).safeParse(value);
   if (!parsed.success) {
+    // Field paths and messages only (e.g. "0.appPassword: Required"); never the values.
+    const issue = parsed.error.issues[0];
+    const where = issue ? ` Problem at "${issue.path.join('.') || '(root)'}": ${issue.message}.` : '';
     throw new Error(
-      'MAIL_SENDERS must be a JSON array of { "email", "appPassword", "displayName" } objects.',
+      `MAIL_SENDERS must be a JSON array of { "email", "appPassword", "displayName" } objects.${where}`,
     );
   }
   // Google shows app passwords in groups of four ("abcd efgh …"); the spaces are not part of it.

@@ -1,8 +1,11 @@
 import { z } from 'zod';
 
+import type { AccountPlan } from './admin.js';
+import { APP_CONFIG } from './appConfig.js';
+
 /* ---------- Accounts ---------- */
 
-export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MIN_LENGTH = APP_CONFIG.auth.passwordMinLength;
 
 const EmailSchema = z.string().trim().toLowerCase().email('Enter a valid email address').max(254);
 const PasswordSchema = z
@@ -68,6 +71,8 @@ export interface AuthUser {
   organization?: string;
   /** When the account was created (ISO time). */
   createdAt?: string;
+  /** Site administrator (role, or listed in ADMIN_EMAILS): may open the Admin console. */
+  isAdmin?: boolean;
 }
 
 /** GET /api/auth/session: what this server offers, and who is signed in. */
@@ -79,6 +84,8 @@ export interface AuthSession {
   /** True when password-reset / verification emails can be sent. */
   mailConfigured: boolean;
   user: AuthUser | null;
+  /** The signed-in account's plan and sheet limit (absent when signed out). */
+  plan?: AccountPlan;
 }
 
 /* ---------- Sharing a sheet with people ---------- */

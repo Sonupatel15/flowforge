@@ -1,24 +1,26 @@
-import type {
-  AddMemberInput,
-  ApiErrorBody,
-  Board,
-  BoardAccessInfo,
-  BoardActivity,
-  BoardComment,
-  BoardSummary,
-  ConnectionEdge,
-  CreateBoardInput,
-  CreateCommentInput,
-  CreateEdgeInput,
-  CreateNodeInput,
-  PresenceMessage,
-  RoleNode,
-  SaveChangesInput,
-  SheetRole,
-  UpdateBoardInput,
-  UpdateCommentInput,
-  UpdateEdgeInput,
-  UpdateNodeInput,
+import {
+  type AddMemberInput,
+  type ApiErrorBody,
+  type ApiErrorCode,
+  APP_CONFIG,
+  type Board,
+  type BoardAccessInfo,
+  type BoardActivity,
+  type BoardComment,
+  type BoardSummary,
+  type ConnectionEdge,
+  type CreateBoardInput,
+  type CreateCommentInput,
+  type CreateEdgeInput,
+  type CreateNodeInput,
+  type PresenceMessage,
+  type RoleNode,
+  type SaveChangesInput,
+  type SheetRole,
+  type UpdateBoardInput,
+  type UpdateCommentInput,
+  type UpdateEdgeInput,
+  type UpdateNodeInput,
 } from '@flowforge/shared';
 
 import { CLIENT_ID } from './identity';
@@ -33,12 +35,47 @@ export function isLocalStorageMode(): boolean {
 export class ApiError extends Error {
   readonly status: number;
   readonly details: ApiErrorBody['details'];
+  readonly code: ApiErrorCode | undefined;
 
-  constructor(status: number, message: string, details?: ApiErrorBody['details']) {
+  constructor(
+    status: number,
+    message: string,
+    details?: ApiErrorBody['details'],
+    code?: ApiErrorCode,
+  ) {
     super(message);
     this.status = status;
     this.details = details;
+    this.code = code;
   }
+}
+
+/**
+ * Not signed in: browser sheets are capped (APP_CONFIG.sheets.guestMaxSheets) to nudge people to
+ * create an account. Only on servers that offer accounts; without them there is nothing to sign in to.
+ */
+async function assertGuestSheetSlot(): Promise<void> {
+  const { auth, user } = useSessionStore.getState();
+  if (!auth?.enabled || user) {
+    return;
+  }
+  const limit = APP_CONFIG.sheets.guestMaxSheets;
+  if ((await localDb.listBoards()).length >= limit) {
+    throw new ApiError(
+      403,
+      `Without an account you can keep ${limit} sheets in this browser. Sign in (free) for more, or delete a sheet.`,
+      undefined,
+      'sheet-limit',
+    );
+  }
+}
+
+/** Answer of api.uploadLocalBoards. */
+export interface UploadLocalBoardsResult {
+  copied: number;
+  total: number;
+  /** Set when the account's sheet limit stopped the copy part-way. */
+  limitMessage: string | null;
 }
 
 let currentUserName = '';
@@ -61,7 +98,8 @@ function describeError(body: ApiErrorBody | null, status: number): string {
   return body.error;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** JSON request to /api{path}; throws ApiError with the server's message on failure. */
+export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
@@ -88,6 +126,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       response.status,
       describeError(errorBody, response.status),
       errorBody?.details,
+      errorBody?.code,
     );
   }
   return payload as T;
@@ -144,11 +183,17 @@ export const api = {
       ? requireFound(await localDb.getBoard(boardId), 'Sheet')
       : request('GET', `/boards/${boardId}`),
 
-  createBoard: (input: CreateBoardInput): Promise<Board> =>
-    isLocalStorageMode() ? localDb.createBoard(input) : request('POST', '/boards', input),
+  createBoard: async (input: CreateBoardInput): Promise<Board> => {
+    if (isLocalStorageMode()) {
+      await assertGuestSheetSlot();
+      return localDb.createBoard(input);
+    }
+    return request('POST', '/boards', input);
+  },
 
   duplicateBoard: async (boardId: string): Promise<Board> => {
     if (isLocalStorageMode()) {
+      await assertGuestSheetSlot();
       return requireFound(await localDb.duplicateBoard(boardId), 'Sheet');
     }
     const existing = await request<Board>('GET', `/boards/${boardId}`);
@@ -272,27 +317,39 @@ export const api = {
   saveChanges: (boardId: string, changes: SaveChangesInput): Promise<SaveChangesResult> =>
     request('POST', `/boards/${encodeURIComponent(boardId)}/changes`, changes),
 
-  /** Copies sheets kept in this browser into the signed-in account (new ids, same content). */
-  uploadLocalBoards: async (): Promise<number> => {
+  /**
+   * Copies sheets kept in this browser into the signed-in account (new ids, same content), in
+   * order, until the account's sheet limit is reached.
+   */
+  uploadLocalBoards: async (): Promise<UploadLocalBoardsResult> => {
     const boards = await localDb.listFullBoards();
+    let copied = 0;
     for (const board of boards) {
-      await request('POST', '/boards', {
-        name: board.name,
-        description: board.description,
-        tabColor: board.tabColor,
-        folder: board.folder,
-        locked: board.locked,
-        freehandStrokes: board.freehandStrokes,
-        customNodeTypes: board.customNodeTypes,
-        customEdgeTypes: board.customEdgeTypes,
-        healthRules: board.healthRules,
-        stories: board.stories,
-        comments: board.comments,
-        nodes: board.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
-        edges: board.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
-      } satisfies CreateBoardInput);
+      try {
+        await request('POST', '/boards', {
+          name: board.name,
+          description: board.description,
+          tabColor: board.tabColor,
+          folder: board.folder,
+          locked: board.locked,
+          freehandStrokes: board.freehandStrokes,
+          customNodeTypes: board.customNodeTypes,
+          customEdgeTypes: board.customEdgeTypes,
+          healthRules: board.healthRules,
+          stories: board.stories,
+          comments: board.comments,
+          nodes: board.nodes.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+          edges: board.edges.map(({ boardId: _b, updatedAt: _u, ...rest }) => rest),
+        } satisfies CreateBoardInput);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'sheet-limit') {
+          return { copied, total: boards.length, limitMessage: error.message };
+        }
+        throw error;
+      }
+      copied += 1;
     }
-    return boards.length;
+    return { copied, total: boards.length, limitMessage: null };
   },
 
   boardEventsUrl: (boardId: string): string => `/api/boards/${boardId}/events`,

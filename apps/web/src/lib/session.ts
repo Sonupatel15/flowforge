@@ -216,6 +216,15 @@ export const authApi = {
   forgotPassword: async (email: string): Promise<void> => {
     await authRequest('POST', '/forgot', { email });
   },
+  /** Re-reads the session: plan and sheet usage, or an admin role granted meanwhile. */
+  refreshSession: async (): Promise<void> => {
+    const session = await authRequest('GET', '/session');
+    // Signed out elsewhere: keep the current state; the next request that needs the account says so.
+    if (session?.user) {
+      writeCachedUser(session.user);
+      useSessionStore.setState({ auth: session, user: session.user });
+    }
+  },
   resendVerification: async (): Promise<void> => {
     await authRequest('POST', '/verify/resend');
   },

@@ -1,9 +1,16 @@
-import type { AuthUser, BoardMember, SessionInfo, SheetRole } from '@flowforge/shared';
+import {
+  APP_CONFIG,
+  type AuthUser,
+  type BoardMember,
+  type SessionInfo,
+  type SheetRole,
+  type UserRole,
+} from '@flowforge/shared';
 
 import type { SqlDatabase } from '../db/types.js';
 import { randomToken, sha256Hex } from './crypto.js';
 
-export const SESSION_DAYS = 30;
+export const SESSION_DAYS = APP_CONFIG.auth.sessionDays;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How often a session's "last active" time is refreshed (avoids a write on every request). */
 const LAST_SEEN_REFRESH_MS = 60 * 60 * 1000;
@@ -20,6 +27,8 @@ interface UserRow {
   email_verified: number;
   job_title: string;
   organization: string;
+  role: string;
+  disabled: number;
   created_at: string;
   updated_at: string;
 }
@@ -27,6 +36,16 @@ interface UserRow {
 export interface StoredUser extends AuthUser {
   passwordHash: string | null;
   googleSub: string | null;
+  /** Role stored on the account (ADMIN_EMAILS can make someone an admin on top of this). */
+  role: UserRole;
+  /** Suspended by an admin. */
+  disabled: boolean;
+}
+
+/** One row of the admin user list. */
+export interface ListedUser extends StoredUser {
+  lastSeenAt: string | null;
+  sheetsOwned: number;
 }
 
 /** Editable profile fields; undefined leaves a field unchanged. */
@@ -47,7 +66,20 @@ function toUser(row: UserRow): StoredUser {
     createdAt: row.created_at,
     passwordHash: row.password_hash,
     googleSub: row.google_sub,
+    role: row.role === 'admin' ? 'admin' : 'user',
+    disabled: row.disabled === 1,
   };
+}
+
+type ListedUserRow = UserRow & { last_seen: string | null; sheets_owned: number };
+
+const LISTED_USER_SELECT = `SELECT u.*,
+  (SELECT MAX(COALESCE(s.last_seen_at, s.created_at)) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
+  (SELECT COUNT(*) FROM boards b WHERE b.owner_id = u.id) AS sheets_owned
+FROM users u`;
+
+function toListedUser(row: ListedUserRow): ListedUser {
+  return { ...toUser(row), lastSeenAt: row.last_seen, sheetsOwned: row.sheets_owned };
 }
 
 /** The signed-in user behind a session cookie. */
@@ -205,6 +237,53 @@ export class AuthRepository {
       { sql: 'DELETE FROM board_members WHERE email = ?', params: [oldEmail] },
       { sql: 'DELETE FROM auth_tokens WHERE user_id = ?', params: [userId] },
     ]);
+  }
+
+  /* ---------- Administration ---------- */
+
+  /** Accounts whose email or name contains `query` (all when empty), newest first. */
+  async listUsers(query: string, offset: number, limit: number): Promise<{ users: ListedUser[]; total: number }> {
+    const pattern = `%${query.trim().toLowerCase().replace(/[\\%_]/g, (char) => `\\${char}`)}%`;
+    const where = "WHERE u.email LIKE ? ESCAPE '\\' OR LOWER(u.name) LIKE ? ESCAPE '\\'";
+    const rows = await this.db.all<ListedUserRow>(
+      `${LISTED_USER_SELECT} ${where} ORDER BY u.created_at DESC LIMIT ? OFFSET ?`,
+      [pattern, pattern, limit, offset],
+    );
+    const total = await this.db.first<{ count: number }>(`SELECT COUNT(*) AS count FROM users u ${where}`, [
+      pattern,
+      pattern,
+    ]);
+    return {
+      users: rows.map(toListedUser),
+      total: total?.count ?? 0,
+    };
+  }
+
+  async findListedUser(userId: string): Promise<ListedUser | null> {
+    const row = await this.db.first<ListedUserRow>(`${LISTED_USER_SELECT} WHERE u.id = ?`, [userId]);
+    return row ? toListedUser(row) : null;
+  }
+
+  async countUsers(): Promise<number> {
+    return (await this.db.first<{ count: number }>('SELECT COUNT(*) AS count FROM users'))?.count ?? 0;
+  }
+
+  async setRole(userId: string, role: UserRole): Promise<void> {
+    await this.db.run('UPDATE users SET role = ?, updated_at = ? WHERE id = ?', [role, nowIso(), userId]);
+  }
+
+  /** Suspending also signs the account out everywhere. */
+  async setDisabled(userId: string, disabled: boolean): Promise<void> {
+    const statements = [
+      {
+        sql: 'UPDATE users SET disabled = ?, updated_at = ? WHERE id = ?',
+        params: [disabled ? 1 : 0, nowIso(), userId],
+      },
+    ];
+    if (disabled) {
+      statements.push({ sql: 'DELETE FROM sessions WHERE user_id = ?', params: [userId] });
+    }
+    await this.db.batch(statements);
   }
 
   /* ---------- Sessions (cookie token → user) ---------- */

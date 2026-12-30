@@ -14,7 +14,7 @@ export {
 } from './mail/mailer.js';
 export { type OpenTlsSocket, type TlsSocket } from './mail/smtp.js';
 export { BoardRepository } from './repository.js';
-export type { AppEnv, BackendConfig } from './requestContext.js';
+export { type AppEnv, type BackendConfig, parseAdminEmails } from './requestContext.js';
 export {
   API_SECURITY_HEADERS,
   WEB_CONTENT_SECURITY_POLICY,

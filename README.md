@@ -25,8 +25,10 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
 Signed-out visitors keep using browser storage (IndexedDB) with no backend. Signed-in users (email + password or Google) get cloud sheets in **Cloudflare D1** and can share them by email as _view_, _comment_ or _edit_. The Worker in `apps/worker` serves `/api/*`, and everything else is the static web app.
 
 1. Create the databases with `npx wrangler d1 create flowforge` (production) and `npx wrangler d1 create flowforge-preview` (pull requests), then paste each printed `database_id` into `wrangler.toml`.
-2. In the Cloudflare dashboard, add the secret `MAIL_SENDERS` and the text variable `GOOGLE_CLIENT_ID`.
+2. In the Cloudflare dashboard, add the secret `MAIL_SENDERS`. Put `GOOGLE_CLIENT_ID` and `ADMIN_EMAILS` (your own address) in `wrangler.toml` `[vars]`; a text variable added only in the dashboard is removed by the next deploy.
 3. Set the build command to `pnpm install --frozen-lockfile --filter @flowforge/web... --filter @flowforge/worker... && pnpm build:web` and the deploy command to `pnpm cf:deploy`. This applies the SQL files in `db/migrations/` to the production database, then deploys. Pull requests deploy to a separate `flowforge-preview` Worker with its own database (`pnpm cf:deploy:preview`).
+
+Limits (sheets without signing in, the default plan's sheet count, rate limits, link lifetimes) are in [`packages/shared/src/appConfig.ts`](./packages/shared/src/appConfig.ts). Extra plans (e.g. "Pro" with 50 sheets) are created and granted to people in **Account menu → Admin console**, which also shows whether emails are working and why not.
 
 The full guide, covering every key name, value format and dashboard location, is in [CLOUDFLARE_DEPLOYMENT.md](./CLOUDFLARE_DEPLOYMENT.md).
 
@@ -141,6 +143,7 @@ Run all scripts from the repository root.
 | `APP_URL`                | request origin        | Base URL used in email links                                                                                                                            |
 | `ALLOW_ANONYMOUS_SHEETS` | `true`                | Sheets without an owner work without signing in (the local default)                                                                                     |
 | `AUTH_ENABLED`           | `true`                | Set to `false` to hide sign-in                                                                                                                          |
+| `ADMIN_EMAILS`           | _(empty)_             | Comma-separated administrators (Admin console). Counts once the address is confirmed, so sign up with it before relying on it on a server without email |
 
 If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `apps/web/vite.config.ts`.
 
