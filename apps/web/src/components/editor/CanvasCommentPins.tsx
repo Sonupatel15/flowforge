@@ -12,7 +12,12 @@ import {
 } from 'react';
 
 import { useSheetAccess } from '@/hooks/useSheetAccess';
-import { addBoardComment, deleteBoardComment, toggleResolveComment } from '@/lib/actions';
+import {
+  addBoardComment,
+  deleteBoardComment,
+  replyToComment,
+  toggleResolveComment,
+} from '@/lib/actions';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
@@ -53,6 +58,13 @@ async function postCanvasComment(position: XYPosition, text: string): Promise<bo
     author,
     text,
   });
+}
+
+/** Deleting a thread's first comment also deletes its replies; say so on the button. */
+function deleteLabel(comment: BoardComment, comments: BoardComment[]): string {
+  return comments.some((other) => other.parentId === comment.id)
+    ? 'Delete comment and its replies'
+    : 'Delete comment';
 }
 
 interface CommentFormProps {
@@ -226,8 +238,8 @@ function CommentPin({
                         </button>
                         <button
                           type="button"
-                          title="Delete comment"
-                          aria-label="Delete comment"
+                          title={deleteLabel(comment, thread.comments)}
+                          aria-label={deleteLabel(comment, thread.comments)}
                           onClick={() => void deleteBoardComment(comment.id)}
                           className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
                         >
@@ -251,7 +263,7 @@ function CommentPin({
           {canComment && (
             <CommentForm
               placeholder="Reply… (Enter to post)"
-              onSubmit={(text) => postCanvasComment(thread, text)}
+              onSubmit={(text) => replyToComment(first, text)}
               onCancel={onClose}
             />
           )}

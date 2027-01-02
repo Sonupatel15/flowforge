@@ -331,6 +331,8 @@ export const BoardCommentSchema = z.object({
   /** Canvas position of a comment pinned to the canvas (targetType 'canvas'). */
   x: z.number().finite().optional(),
   y: z.number().finite().optional(),
+  /** Set on a reply: the comment that starts the thread (threads are one level deep). */
+  parentId: z.string().min(1).nullable().optional(),
   author: z.string().trim().max(80),
   text: z.string().trim().min(1, 'Comment cannot be empty').max(2000),
   resolved: z.boolean().default(false),
@@ -344,6 +346,8 @@ export const CreateCommentInputSchema = z.object({
   y: z.number().finite().optional(),
   author: z.string().trim().max(80).default('Reviewer'),
   text: z.string().trim().min(1, 'Comment cannot be empty').max(2000),
+  /** Reply to this comment; it takes the thread's place (target and canvas spot). */
+  parentId: z.string().min(1).nullable().optional(),
 });
 
 export const UpdateCommentInputSchema = z

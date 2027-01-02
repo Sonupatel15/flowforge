@@ -173,22 +173,6 @@ export function EdgeDetails({ connection, readOnly: viewOnly }: EdgeDetailsProps
 
   return (
     <div className="space-y-4">
-      {locked && !viewOnly && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <Lock className="size-3.5" aria-hidden /> This connection is locked
-          </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-7"
-            onClick={() => update({ locked: false })}
-          >
-            <Unlock className="size-3.5" /> Unlock
-          </Button>
-        </div>
-      )}
       <div className="space-y-2">
         <div className="flex items-center gap-2">
           <span className="h-8 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
@@ -202,13 +186,14 @@ export function EdgeDetails({ connection, readOnly: viewOnly }: EdgeDetailsProps
             onChange={(event) => update({ label: event.target.value }, 'label')}
           />
           {!viewOnly && (
-            <Tooltip content={locked ? 'Unlock' : 'Lock (no editing, re-routing or deleting)'}>
+            <Tooltip content={locked ? 'Locked' : 'Unlocked'}>
               <Button
                 type="button"
                 variant={locked ? 'secondary' : 'ghost'}
                 size="icon-sm"
+                className={cn(locked && 'text-amber-700 dark:text-amber-400')}
                 onClick={() => update({ locked: !locked })}
-                aria-label={locked ? 'Unlock connection' : 'Lock connection'}
+                aria-label="Lock connection"
                 aria-pressed={locked}
               >
                 {locked ? <Lock className="size-3.5" /> : <Unlock className="size-3.5" />}

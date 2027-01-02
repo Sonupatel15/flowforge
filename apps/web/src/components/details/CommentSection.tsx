@@ -6,10 +6,12 @@ import { Input } from '@/components/ui/input';
 import { useAttentionComments, useKnownNames } from '@/hooks/useMentions';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
 import { addBoardComment, deleteBoardComment, toggleResolveComment } from '@/lib/actions';
+import { groupThreads } from '@/lib/commentThreads';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
+import { CommentReplies } from './CommentReplies';
 import { MentionText } from './MentionText';
 import { MentionTextarea } from './MentionTextarea';
 
@@ -49,12 +51,16 @@ export function CommentSection({
   const threadComments = allComments.filter(
     (comment) => comment.targetType === targetType && comment.targetId === targetId,
   );
-  const openCount = threadComments.filter((c) => !c.resolved).length;
+  const threads = groupThreads(threadComments);
+  const openCount = threads.filter((thread) => !thread.root.resolved).length;
   const attentionCount = threadComments.filter((c) => attentionIds.has(c.id)).length;
   const showOnlyForMe = onlyForMe && attentionCount > 0;
-  const comments = showOnlyForMe
-    ? threadComments.filter((comment) => attentionIds.has(comment.id))
-    : threadComments;
+  // "Needs my attention" keeps whole threads in which something is for me.
+  const shownThreads = showOnlyForMe
+    ? threads.filter((thread) =>
+        [thread.root, ...thread.replies].some((comment) => attentionIds.has(comment.id)),
+      )
+    : threads;
 
   async function handleSubmit(event?: FormEvent): Promise<void> {
     event?.preventDefault();
@@ -108,13 +114,13 @@ export function CommentSection({
         )}
       </div>
 
-      {comments.length === 0 ? (
+      {shownThreads.length === 0 ? (
         <p className="text-xs italic text-muted-foreground">
           No comments yet. Viewers and reviewers can leave feedback below.
         </p>
       ) : (
         <ul className="space-y-2">
-          {comments.map((comment) => (
+          {shownThreads.map(({ root: comment, replies }) => (
             <li
               key={comment.id}
               className={cn(
@@ -148,8 +154,12 @@ export function CommentSection({
                       </button>
                       <button
                         type="button"
-                        title="Delete comment"
-                        aria-label="Delete comment"
+                        title={
+                          replies.length > 0 ? 'Delete comment and its replies' : 'Delete comment'
+                        }
+                        aria-label={
+                          replies.length > 0 ? 'Delete comment and its replies' : 'Delete comment'
+                        }
                         onClick={() => void deleteBoardComment(comment.id)}
                         className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-destructive"
                       >
@@ -167,6 +177,12 @@ export function CommentSection({
               >
                 <MentionText text={comment.text} knownNames={knownNames} currentUser={userName} />
               </p>
+              <CommentReplies
+                thread={{ root: comment, replies }}
+                knownNames={knownNames}
+                userName={userName}
+                canComment={canComment}
+              />
             </li>
           ))}
         </ul>

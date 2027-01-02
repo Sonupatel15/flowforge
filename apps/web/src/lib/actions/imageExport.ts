@@ -56,6 +56,7 @@ export function imageExportOptions(overrides: PngExportOptions = {}): PngExportO
     transparent: prefs.transparent,
     padding: prefs.padding,
     showGrid: prefs.showGrid,
+    background: prefs.background,
     showBadges: prefs.showBadges,
     theme: prefs.theme,
     embedScene: prefs.embedScene,
@@ -176,33 +177,54 @@ export async function exportImage(format: ImageFormat, options?: PngExportOption
 }
 
 /** Copies a PNG to the clipboard using the saved export settings (scope, scale, transparency). */
+/** Renders the PNG for a clipboard copy as a Blob. */
+async function capturePngBlob(options: PngExportOptions): Promise<Blob> {
+  const commands = getViewCommands();
+  const dataUrl = commands.captureImage
+    ? (await commands.captureImage('png', options)).dataUrl
+    : await commands.capturePngDataUrl?.(options);
+  if (!dataUrl) {
+    throw new Error('Could not capture the canvas.');
+  }
+  // Decoded in place: fetch(dataUrl) is blocked by the site's Content-Security-Policy
+  // (connect-src 'self'), which is why copying failed while downloading worked.
+  return new Blob([dataUrlToBytes(dataUrl) as BlobPart], { type: 'image/png' });
+}
+
 export async function copyCanvasPngToClipboard(options?: PngExportOptions): Promise<void> {
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
+    toast.info('Clipboard image copy is not supported in this browser — use Export PNG instead.');
+    return;
+  }
+  const resolved = imageExportOptions({ embedScene: false, ...options });
+  if (
+    resolved.scope === 'selection' &&
+    !resolved.nodeIds?.length &&
+    useGraphStore.getState().selection.nodeIds.length === 0
+  ) {
+    resolved.scope = 'diagram';
+  }
+  // The clipboard write starts right away (inside the click) with the image still rendering:
+  // Safari refuses writes that start after an await, and Chrome needs the page focused.
+  const blobPromise = capturePngBlob(resolved);
+  blobPromise.catch(() => undefined);
   try {
-    if (typeof ClipboardItem === 'undefined' || !navigator.clipboard?.write) {
-      toast.info('Clipboard image copy is not supported in this browser — use Export PNG instead.');
-      return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+    } catch (writeError) {
+      // A failed render is the real error; otherwise retry for browsers that want a ready Blob.
+      const blob = await blobPromise;
+      console.warn('Clipboard write with a pending image failed; retrying with the image', writeError);
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     }
-    const resolved = imageExportOptions({ embedScene: false, ...options });
-    if (
-      resolved.scope === 'selection' &&
-      !resolved.nodeIds?.length &&
-      useGraphStore.getState().selection.nodeIds.length === 0
-    ) {
-      resolved.scope = 'diagram';
-    }
-    const commands = getViewCommands();
-    const dataUrl = commands.captureImage
-      ? (await commands.captureImage('png', resolved)).dataUrl
-      : await commands.capturePngDataUrl?.(resolved);
-    if (!dataUrl) {
-      toast.error('Could not capture canvas PNG');
-      return;
-    }
-    const blob = await (await fetch(dataUrl)).blob();
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
     toast.success(`Copied ${scopeLabel(resolved.scope)} as PNG — paste in Slack, Notion, or Docs!`);
   } catch (error) {
-    toast.error('Copy as PNG failed', { description: errorMessage(error) });
+    toast.error('Copy as PNG failed', {
+      description:
+        error instanceof DOMException && error.name === 'NotAllowedError'
+          ? 'The browser blocked clipboard access. Click the page and try again, or use Download PNG.'
+          : errorMessage(error),
+    });
   }
 }
 

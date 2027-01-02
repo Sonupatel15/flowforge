@@ -1,6 +1,8 @@
 import type { ConnectionEdge, CreateBoardInput, Position, RoleNode } from '@flowforge/shared';
 
-import { computeAutoLayout, type LayoutDirection, type NodeSize } from './layout';
+import { estimateLabelSize } from '@/components/editor/edgeGeometry';
+
+import { computeAutoLayout, LABEL_LINE_CLEARANCE, type LayoutDirection, type NodeSize } from './layout';
 import { defaultSizeOf, fitLanes } from './swimlanes';
 
 /**
@@ -201,4 +203,67 @@ export function prepareImportedSheet(sheet: CreateBoardInput, options: ImportOpt
       };
     }),
   };
+}
+
+/** Visible line between two connected cards when the connection has no label. */
+const MIN_PLAIN_GAP = 64;
+/** Templates are never stretched more than this, so a sparse diagram does not fly apart. */
+const MAX_SPREAD = 2.5;
+
+/**
+ * How much the sheet must be stretched horizontally and vertically so that, between every pair
+ * of connected cards, the gap fits the connection's label with some line (and arrowhead) still
+ * visible on both sides. 1 means it is already roomy enough.
+ */
+export function readabilitySpread(sheet: CreateBoardInput): { x: number; y: number } {
+  const nodes = new Map((sheet.nodes ?? []).map((node) => [node.id, asRoleNode(node)]));
+  let x = 1;
+  let y = 1;
+  for (const edge of sheet.edges ?? []) {
+    const a = nodes.get(edge.source);
+    const b = nodes.get(edge.target);
+    if (!a || !b || a === b || isContainerShape(a.shape) || isContainerShape(b.shape)) continue;
+    const sa = defaultSizeOf(a);
+    const sb = defaultSizeOf(b);
+    const dx = Math.abs(a.position.x + sa.width / 2 - (b.position.x + sb.width / 2));
+    const dy = Math.abs(a.position.y + sa.height / 2 - (b.position.y + sb.height / 2));
+    const label = edge.label?.trim() ? estimateLabelSize([edge.label]) : null;
+    if (dx >= dy && dx > 0) {
+      const need = Math.max(MIN_PLAIN_GAP, label ? label.width + 2 * LABEL_LINE_CLEARANCE : 0);
+      x = Math.max(x, (need + (sa.width + sb.width) / 2) / dx);
+    } else if (dy > 0) {
+      const need = Math.max(MIN_PLAIN_GAP, label ? label.height + 2 * LABEL_LINE_CLEARANCE : 0);
+      y = Math.max(y, (need + (sa.height + sb.height) / 2) / dy);
+    }
+  }
+  return { x: Math.min(MAX_SPREAD, x), y: Math.min(MAX_SPREAD, y) };
+}
+
+/**
+ * Spreads a sheet (e.g. a template) so arrows, their labels and the cards they join are all
+ * clearly visible: card centres move apart by `readabilitySpread`, cards keep their size, frames
+ * and swimlanes stretch with what is inside them and then fit their contents.
+ */
+export function spreadForReadability(sheet: CreateBoardInput): CreateBoardInput {
+  const spread = readabilitySpread(sheet);
+  if (spread.x === 1 && spread.y === 1) return sheet;
+  const nodes = (sheet.nodes ?? []).map((node) => {
+    const role = asRoleNode(node);
+    const size = defaultSizeOf(role);
+    if (isContainerShape(role.shape)) {
+      return {
+        ...node,
+        position: {
+          x: Math.round(role.position.x * spread.x),
+          y: Math.round(role.position.y * spread.y),
+        },
+        width: Math.round(size.width * spread.x),
+        height: Math.round(size.height * spread.y),
+      };
+    }
+    const cx = (role.position.x + size.width / 2) * spread.x;
+    const cy = (role.position.y + size.height / 2) * spread.y;
+    return { ...node, position: { x: Math.round(cx - size.width / 2), y: Math.round(cy - size.height / 2) } };
+  });
+  return prepareImportedSheet({ ...sheet, nodes }, { layout: 'keep', fitContainers: true });
 }

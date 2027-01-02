@@ -5,10 +5,12 @@ import {
   ArrowUpToLine,
   Circle,
   FileDown,
+  Layers,
   Mic,
   Play,
   Plus,
   Presentation,
+  Route,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -39,6 +41,7 @@ import {
   PREVIEW_CYCLE_META,
   type PreviewCyclePreset,
 } from '@/lib/flowAnalysis';
+import { buildFlowStory, detectFlows } from '@/lib/flowStories';
 import {
   DEFAULT_STEP_DURATION_SEC,
   MAX_STEP_DURATION_SEC,
@@ -84,6 +87,8 @@ export function StoryEditorDialog(): React.JSX.Element {
   const [isSaving, setIsSaving] = useState(false);
   const [cyclePreset, setCyclePreset] = useState<PreviewCyclePreset>('complete');
   const [firstRoleId, setFirstRoleId] = useState<string>('');
+  /** 'sheet', 'selection' or the id of one flow from `detectFlows`. */
+  const [scope, setScope] = useState<string>('sheet');
   const stepListRef = useRef<HTMLOListElement>(null);
 
   /* Start from the saved stories each time the dialog opens; later store updates must not wipe edits in progress. */
@@ -98,7 +103,18 @@ export function StoryEditorDialog(): React.JSX.Element {
   const nodeTitles = useMemo(() => new Map(nodes.map((node) => [node.id, node.title])), [nodes]);
   const edgeIds = useMemo(() => new Set(edges.map((edge) => edge.id)), [edges]);
   const activeStory = draft.find((story) => story.id === activeId) ?? null;
+  // While a story path is on the canvas, it follows the story being edited.
+  const storyPathShown = useUiStore((state) => state.storyPath !== null);
+  useEffect(() => {
+    if (open && storyPathShown && activeStory) {
+      useUiStore.getState().setStoryPath({ name: activeStory.name, steps: activeStory.steps });
+    }
+  }, [open, storyPathShown, activeStory]);
+
   const startRoleId = nodeTitles.has(firstRoleId) ? firstRoleId : '';
+  const flows = useMemo(() => (open ? detectFlows(nodes, edges) : []), [open, nodes, edges]);
+  const scopeFlow = flows.find((flow) => flow.id === scope);
+  const activeScope = scopeFlow || scope === 'selection' ? scope : 'sheet';
 
   function targetExists(step: Pick<StoryStep, 'targetType' | 'targetId'>): boolean {
     return step.targetType === 'node' ? nodeTitles.has(step.targetId) : edgeIds.has(step.targetId);
@@ -165,8 +181,41 @@ export function StoryEditorDialog(): React.JSX.Element {
     }));
   }
 
+  function generateStory(): Story {
+    if (activeScope === 'sheet') {
+      return buildCyclePreviewStory(nodes, edges, cyclePreset, startRoleId || undefined);
+    }
+    const meta = PREVIEW_CYCLE_META[cyclePreset];
+    return buildFlowStory(nodes, edges, {
+      nodeIds: scopeFlow ? scopeFlow.nodeIds : selection.nodeIds,
+      edgeTypes: meta.edgeTypes,
+      startNodeId: startRoleId || undefined,
+      name: scopeFlow ? scopeFlow.name : `${meta.label} (selection)`,
+    });
+  }
+
+  /** Adds one story per separate flow on the sheet (each tells its main path, then branches). */
+  function addStoryPerFlow(): void {
+    const edgeTypes = PREVIEW_CYCLE_META[cyclePreset].edgeTypes;
+    const created: Story[] = flows
+      .map((flow) => buildFlowStory(nodes, edges, { nodeIds: flow.nodeIds, edgeTypes, name: flow.name }))
+      .filter((story) => story.steps.length > 0)
+      .map((story) => ({
+        id: createId(),
+        name: story.name,
+        steps: story.steps.map((step) => ({ ...step, id: createId() })),
+      }));
+    if (created.length === 0) {
+      toast.info('No connected flows found for this cycle.');
+      return;
+    }
+    setDraft((current) => [...current, ...created]);
+    setActiveId(created[0].id);
+    toast.success(`Added ${created.length} flow stor${created.length === 1 ? 'y' : 'ies'}`);
+  }
+
   function generateFromCycle(asNewStory = false): void {
-    const generated = buildCyclePreviewStory(nodes, edges, cyclePreset, startRoleId || undefined);
+    const generated = generateStory();
     if (generated.steps.length === 0) {
       toast.info('No matching roles or connections found for this cycle yet.');
       return;
@@ -235,12 +284,14 @@ export function StoryEditorDialog(): React.JSX.Element {
         <DialogHeader>
           <DialogTitle>Preview Order &amp; Stories</DialogTitle>
           <DialogDescription>
-            Choose a cycle (complete board, bug cycle, new feature cycle, or revenue cycle), pick
-            which role comes first, and arrange steps in any order for your preview.
+            Choose a cycle (complete board, bug cycle, new feature cycle, or revenue cycle), what to
+            include (the whole sheet, the selection, or one flow), pick which role comes first, and
+            arrange steps in any order for your preview. Flows with branches are told main path
+            first, then each branch.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-2 rounded-lg border bg-muted/35 p-3 sm:grid-cols-[1fr_1fr_auto_auto]">
+        <div className="grid gap-2 rounded-lg border bg-muted/35 p-3 sm:grid-cols-[1fr_1fr_1fr_auto_auto]">
           <div className="space-y-1">
             <label
               htmlFor="preview-cycle-select"
@@ -259,6 +310,31 @@ export function StoryEditorDialog(): React.JSX.Element {
                   {PREVIEW_CYCLE_META[preset].label}
                 </option>
               ))}
+            </NativeSelect>
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="preview-scope"
+              className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+            >
+              Include
+            </label>
+            <NativeSelect
+              id="preview-scope"
+              value={activeScope}
+              onChange={(event) => setScope(event.target.value)}
+              className="h-8 text-xs"
+            >
+              <option value="sheet">Whole sheet</option>
+              <option value="selection" disabled={selection.nodeIds.length === 0}>
+                Selected items ({selection.nodeIds.length})
+              </option>
+              {flows.length >= 2 &&
+                flows.map((flow) => (
+                  <option key={flow.id} value={flow.id}>
+                    {flow.name} ({flow.nodeIds.length})
+                  </option>
+                ))}
             </NativeSelect>
           </div>
           <div className="space-y-1">
@@ -310,6 +386,20 @@ export function StoryEditorDialog(): React.JSX.Element {
               <Plus className="size-3.5" /> Add as new flow
             </Button>
           </div>
+          {flows.length >= 2 && (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground sm:col-span-5">
+              This sheet has {flows.length} separate flows.
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto gap-1 p-0 text-xs"
+                onClick={addStoryPerFlow}
+              >
+                <Layers className="size-3.5" /> Add one story per flow
+              </Button>
+            </p>
+          )}
         </div>
 
         <div className="grid min-h-[380px] gap-4 md:grid-cols-[220px_1fr]">
@@ -634,6 +724,22 @@ export function StoryEditorDialog(): React.JSX.Element {
             onClick={() => void handleSave(false)}
           >
             Save
+          </Button>
+          <Button
+            variant="outline"
+            disabled={isSaving || hasInvalidStory || !activeStory || activeStory.steps.length === 0}
+            title="Save, close and draw this story on the canvas as a numbered path"
+            onClick={() =>
+              void saveAndThen(() => {
+                if (activeStory) {
+                  useUiStore
+                    .getState()
+                    .setStoryPath({ name: activeStory.name.trim(), steps: activeStory.steps });
+                }
+              })
+            }
+          >
+            <Route /> Save &amp; show on canvas
           </Button>
           <Button
             disabled={isSaving || hasInvalidStory || !activeStory || activeStory.steps.length === 0}

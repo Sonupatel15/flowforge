@@ -25,14 +25,13 @@ import {
   Heading1,
   Highlighter,
   History,
+  LassoSelect,
   LayoutGrid,
   Link2,
   ListTree,
   type LucideIcon,
   Map as MapIcon,
   Maximize,
-  MessageSquare,
-  MessageSquareOff,
   MousePointer2,
   Network,
   PanelsTopLeft,
@@ -91,6 +90,8 @@ import {
   useUiStore,
 } from '@/store/uiStore';
 import { useEdgeColorResolver, useViewAidsStore } from '@/store/viewAidsStore';
+
+import { CommentsPanel } from './CommentsPanel';
 
 interface ToolButtonProps {
   label: string;
@@ -308,6 +309,8 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
   const setShowEdgeFlow = useUiStore((state) => state.setShowEdgeFlow);
   const showLineBridges = useUiStore((state) => state.showLineBridges);
   const setShowLineBridges = useUiStore((state) => state.setShowLineBridges);
+  const avoidCards = useUiStore((state) => state.avoidCards);
+  const setAvoidCards = useUiStore((state) => state.setAvoidCards);
   const pageGuide = useUiStore((state) => state.pageGuide);
   const setPageGuide = useUiStore((state) => state.setPageGuide);
   const toolLock = useUiStore((state) => state.toolLock);
@@ -536,6 +539,19 @@ function CanvasOptionsPopover({ readOnly }: { readOnly: boolean }): React.JSX.El
               checked={showLineBridges}
               onCheckedChange={setShowLineBridges}
               aria-label="Line bridges at crossings"
+            />
+          </label>
+          <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
+            <div>
+              <div>Route arrows around cards</div>
+              <div className="text-[11px] text-muted-foreground">
+                Curved & straight arrows that would cross a card bend around it (off by default)
+              </div>
+            </div>
+            <Switch
+              checked={avoidCards}
+              onCheckedChange={setAvoidCards}
+              aria-label="Route arrows around cards"
             />
           </label>
           <label className="flex cursor-pointer items-center justify-between gap-2 text-sm">
@@ -785,6 +801,8 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
   const viewMode = useUiStore((state) => state.viewMode);
   const canvasTool = useUiStore((state) => state.canvasTool);
   const setCanvasTool = useUiStore((state) => state.setCanvasTool);
+  const eraserMode = useUiStore((state) => state.eraserMode);
+  const setEraserMode = useUiStore((state) => state.setEraserMode);
   const libraryOpen = useUiStore((state) => state.libraryOpen);
   const setLibraryOpen = useUiStore((state) => state.setLibraryOpen);
   const detectCycles = useViewAidsStore((state) => state.detectCycles);
@@ -794,11 +812,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
   const setShowMinimap = useUiStore((state) => state.setShowMinimap);
   const trafficSimulation = useUiStore((state) => state.trafficSimulation);
   const setTrafficSimulation = useUiStore((state) => state.setTrafficSimulation);
-  const showComments = useUiStore((state) => state.showComments);
-  const setShowComments = useUiStore((state) => state.setShowComments);
-  const openCommentCount = useGraphStore(
-    (state) => state.comments.filter((comment) => !comment.resolved).length,
-  );
   const is2D = viewMode === '2d';
 
   return (
@@ -825,6 +838,13 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
             onClick={() => setCanvasTool('select')}
           />
           <ToolButton
+            label="Lasso select (Shift+V)"
+            description="Draw any shape around cards to select them — handy for picking what belongs to a lane. Shift adds to the selection."
+            icon={LassoSelect}
+            active={canvasTool === 'lasso'}
+            onClick={() => setCanvasTool(canvasTool === 'lasso' ? 'select' : 'lasso')}
+          />
+          <ToolButton
             label="Hand / Pan Canvas (H)"
             description="Drag to pan across the infinite canvas. Tip: Hold Spacebar anytime to pan temporarily."
             icon={Hand}
@@ -833,11 +853,10 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
           />
           {!readOnly && (
             <ToolButton
-              label="Connect Nodes (C)"
-              description="Click a source node, then click a target node to create a directional connection."
-              icon={Link2}
-              active={canvasTool === 'connect'}
-              onClick={() => setCanvasTool(canvasTool === 'connect' ? 'select' : 'connect')}
+              label="Swimlane"
+              description="Add a lane per actor. Drag a lane to move everything in it; drag its corners to resize the whole stack; right-click for lane options."
+              icon={Rows3}
+              onClick={() => addSwimlane()}
             />
           )}
           {readOnly && (
@@ -874,12 +893,26 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
                 },
                 {
                   id: 'eraser',
-                  label: 'Eraser',
+                  label: 'Eraser (whole stroke)',
                   description: 'Drag across strokes to remove them',
                   shortcut: 'E',
                   icon: Eraser,
-                  active: canvasTool === 'eraser',
-                  onSelect: () => setCanvasTool('eraser'),
+                  active: canvasTool === 'eraser' && eraserMode === 'stroke',
+                  onSelect: () => {
+                    setEraserMode('stroke');
+                    setCanvasTool('eraser');
+                  },
+                },
+                {
+                  id: 'eraser-partial',
+                  label: 'Partial eraser',
+                  description: 'Rub out only the part under the cursor, like Paint',
+                  icon: Eraser,
+                  active: canvasTool === 'eraser' && eraserMode === 'partial',
+                  onSelect: () => {
+                    setEraserMode('partial');
+                    setCanvasTool('eraser');
+                  },
                 },
                 {
                   id: 'laser',
@@ -889,14 +922,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
                   icon: Flame,
                   active: canvasTool === 'laser',
                   onSelect: () => setCanvasTool('laser'),
-                },
-                {
-                  id: 'stop',
-                  label: 'Stop drawing',
-                  description: 'Back to Select & Move',
-                  shortcut: 'V',
-                  icon: MousePointer2,
-                  onSelect: () => setCanvasTool('select'),
                 },
               ]}
             />
@@ -940,9 +965,23 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
         <>
           <ToolGroupButton
             label="Add Element"
-            description="Role cards, text labels, headings, sticky notes, code blocks, swimlanes and frames."
+            description="Role cards, connections, text labels, headings, sticky notes, code blocks and frames."
             icon={Plus}
             variants={[
+              // Connecting is a 2D canvas tool.
+              ...(is2D
+                ? [
+                    {
+                      id: 'connect',
+                      label: 'Connect nodes',
+                      description: 'Click a source node, then a target node (or drag from a node handle)',
+                      shortcut: 'C',
+                      icon: Link2,
+                      active: canvasTool === 'connect',
+                      onSelect: () => setCanvasTool(canvasTool === 'connect' ? 'select' : 'connect'),
+                    },
+                  ]
+                : []),
               {
                 id: 'role',
                 label: 'Role / Rich I/O Card',
@@ -979,13 +1018,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
                 description: 'Payloads, schemas and queries',
                 icon: Code2,
                 onSelect: () => addStencilNode(stencilById('shape-code-block')),
-              },
-              {
-                id: 'lane',
-                label: 'Swimlane',
-                description: 'One lane per actor; grows to fit its nodes',
-                icon: Rows3,
-                onSelect: () => addSwimlane(),
               },
               {
                 id: 'frame',
@@ -1075,27 +1107,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
       )}
       {is2D && <CanvasOptionsPopover readOnly={readOnly} />}
       <FilterPopover readOnly={readOnly} />
-      <Tooltip
-        content={showComments ? 'Hide Comments' : 'Show Comments'}
-        description={`Toggle reviewer comment badges on nodes (${openCommentCount} open).`}
-        side="right"
-      >
-        <Button
-          variant={showComments ? 'secondary' : 'ghost'}
-          size="icon"
-          onClick={() => setShowComments(!showComments)}
-          aria-label={showComments ? 'Hide all comments' : 'Show all comments'}
-          aria-pressed={showComments}
-          className={cn('relative size-10 shrink-0 sm:size-11', showComments && 'text-primary')}
-        >
-          {showComments ? <MessageSquare className="size-5" /> : <MessageSquareOff className="size-5" />}
-          {openCommentCount > 0 && (
-            <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-              {openCommentCount}
-            </span>
-          )}
-        </Button>
-      </Tooltip>
+      <CommentsPanel />
       <ToolGroupButton
         label="Panels: MiniMap, Outline & History"
         description="Show or hide the overview map, the outline tree and the undo history."

@@ -576,16 +576,6 @@ export function NodeDetails({ role, readOnly: viewOnly }: NodeDetailsProps): Rea
 
   return (
     <div className="space-y-4">
-      {role.locked && !viewOnly && (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          <span className="inline-flex items-center gap-1.5 font-medium">
-            <Lock className="size-3.5" aria-hidden /> This element is locked
-          </span>
-          <Button type="button" size="sm" variant="outline" className="h-7" onClick={() => update({ locked: false })}>
-            <Unlock className="size-3.5" /> Unlock
-          </Button>
-        </div>
-      )}
       <div className="flex items-start gap-3">
         <div className="relative mt-0.5 shrink-0">
           <button
@@ -616,14 +606,30 @@ export function NodeDetails({ role, readOnly: viewOnly }: NodeDetailsProps): Rea
           />
         </div>
         <div className="min-w-0 flex-1 space-y-1">
-          <RequiredTextInput
-            id="node-title"
-            ariaLabel="Role title"
-            value={role.title}
-            readOnly={readOnly}
-            className="h-9 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input"
-            onChange={(title) => update({ title }, 'title')}
-          />
+          <div className="flex items-center gap-1">
+            <RequiredTextInput
+              id="node-title"
+              ariaLabel="Role title"
+              value={role.title}
+              readOnly={readOnly}
+              className="h-9 border-transparent bg-transparent px-1 text-base font-semibold shadow-none hover:border-input focus-visible:border-input"
+              onChange={(title) => update({ title }, 'title')}
+            />
+            {role.locked && !viewOnly && (
+              <Tooltip content="Locked">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0 text-amber-700 dark:text-amber-400"
+                  onClick={() => update({ locked: false })}
+                  aria-label="Unlock (this item is locked)"
+                >
+                  <Lock className="size-4" />
+                </Button>
+              </Tooltip>
+            )}
+          </div>
           <div className="flex flex-wrap gap-1.5 px-1">
             {!readOnly && (
               <Button
@@ -847,13 +853,15 @@ export function NodeDetails({ role, readOnly: viewOnly }: NodeDetailsProps): Rea
                       <SendToBack className="size-3.5" />
                     </Button>
                   </Tooltip>
-                  <Tooltip content={role.locked ? 'Unlock' : 'Lock (no moving or editing)'}>
+                  <Tooltip content={role.locked ? 'Locked' : 'Unlocked'}>
                     <Button
                       type="button"
                       variant={role.locked ? 'secondary' : 'ghost'}
                       size="icon-sm"
+                      className={cn(role.locked && 'text-amber-700 dark:text-amber-400')}
                       onClick={() => update({ locked: !role.locked })}
-                      aria-label={role.locked ? 'Unlock' : 'Lock'}
+                      aria-label="Lock"
+                      aria-pressed={role.locked}
                     >
                       {role.locked ? (
                         <Lock className="size-3.5" />

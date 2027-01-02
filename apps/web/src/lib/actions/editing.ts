@@ -7,7 +7,16 @@ import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
 import { api } from '../api';
-import { defaultSizeOf, fitLanes, isLane, nextLanePlacement, type SizeOf } from '../swimlanes';
+import { carriedNodeIds } from '../containers';
+import {
+  defaultSizeOf,
+  fitLanes,
+  isLane,
+  type LaneBox,
+  nextLanePlacement,
+  type SizeOf,
+  stackResizeFor,
+} from '../swimlanes';
 import type { StencilItem } from '../systemDesignLibrary';
 import { defaultZIndexForShape, modKeyLabel } from '../utils';
 import { getViewCommands } from '../viewCommands';
@@ -99,6 +108,54 @@ export function fitSwimlanes(options: { shrink?: boolean } = {}): void {
   if (Object.keys(result.positions).length > 0) {
     graph.moveNodes(result.positions);
   }
+}
+
+/**
+ * Saves a node's new box after a resize. A resized swimlane takes its whole stack with it (same
+ * left edge and width); then lanes grow to fit their nodes again. One undo step.
+ */
+export function resizeNodeBox(nodeId: string, box: LaneBox): void {
+  const graph = useGraphStore.getState();
+  const node = graph.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) return;
+  const historyKey = `resize-${nodeId}`;
+  const stackChanges = isLane(node)
+    ? stackResizeFor(graph.nodes, nodeId, box, renderedSizeOf())
+    : {};
+  // Resizing from the top or left edge also moves the node, so save the position too.
+  graph.updateNode(
+    nodeId,
+    {
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+      position: { x: Math.round(box.x), y: Math.round(box.y) },
+    },
+    historyKey,
+  );
+  for (const [laneId, change] of Object.entries(stackChanges)) {
+    graph.updateNode(laneId, change, historyKey);
+  }
+  fitSwimlanes();
+}
+
+/** Selects a frame or swimlane together with everything inside it (and the links between them). */
+export function selectContainerWithContents(containerId: string, includeContainer = true): void {
+  const graph = useGraphStore.getState();
+  const container = graph.nodes.find((node) => node.id === containerId);
+  if (!container) return;
+  const inside = carriedNodeIds([containerId], graph.nodes, renderedSizeOf());
+  const nodeIds = includeContainer ? [containerId, ...inside] : [...inside];
+  if (nodeIds.length === 0) {
+    toast.info('Nothing is inside this yet.');
+    return;
+  }
+  const picked = new Set(nodeIds);
+  graph.setSelection({
+    nodeIds,
+    edgeIds: graph.edges
+      .filter((edge) => picked.has(edge.source) && picked.has(edge.target))
+      .map((edge) => edge.id),
+  });
 }
 
 export function copySelection(): void {

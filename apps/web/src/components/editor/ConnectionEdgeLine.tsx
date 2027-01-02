@@ -53,6 +53,7 @@ import {
   buildRoundedPolylinePath,
   computeSmartRoute,
   computeZShapeRoute,
+  lineCrossesBoxes,
   polylineCrossesBoxes,
 } from './orthogonalRoutes';
 import { ReconnectSnapIndicator } from './ReconnectSnapIndicator';
@@ -109,6 +110,13 @@ interface RouteInput {
   activeControl: XYPosition | null;
   obstacles: NodeBox[];
   waypoints: XYPosition[];
+}
+
+/** Centre of a measured node (callers check that it is measured). */
+function boxCenter(node: Parameters<typeof nodeBox>[0] | undefined): XYPosition {
+  if (!node) return { x: 0, y: 0 };
+  const box = nodeBox(node);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 /** Right-angled shapes become a list of points; the dragged point means something per shape. */
@@ -306,9 +314,24 @@ function ConnectionEdgeLineComponent({
   const resolveEdgeColor = useEdgeColorResolver();
   const customEdgeTypes = useGraphStore((state) => state.customEdgeTypes);
   const isEditingLabel = useUiStore((state) => state.editingEdgeId === id);
-  const routing = data?.connection.routing ?? edgeRouting;
+  const avoidCards = useUiStore((state) => state.avoidCards);
+  const chosenRouting = data?.connection.routing ?? edgeRouting;
   const isSelfLoop = source === target;
-  const obstacles = useEdgeObstacles(source, target, ROUTED_SHAPES.has(routing) && !isSelfLoop);
+  const hasHandBend = Boolean(data?.connection.controlPoint);
+  // "Route around cards": curves and straight lines without a hand-placed bend may be re-routed.
+  const mayAvoid = avoidCards && !ROUTED_SHAPES.has(chosenRouting) && !hasHandBend;
+  const obstacles = useEdgeObstacles(
+    source,
+    target,
+    (ROUTED_SHAPES.has(chosenRouting) || mayAvoid) && !isSelfLoop,
+  );
+  const crossesCard =
+    mayAvoid &&
+    !isSelfLoop &&
+    obstacles.length > 0 &&
+    Boolean(sourceNode?.measured.width && targetNode?.measured.width) &&
+    lineCrossesBoxes(boxCenter(sourceNode), boxCenter(targetNode), obstacles);
+  const routing: EdgeRouting = crossesCard ? 'smart' : chosenRouting;
   const [draggingPoint, setDraggingPoint] = useState<{ x: number; y: number } | null>(null);
   const [draggingAnchor, setDraggingAnchor] = useState<{
     end: 'source' | 'target';
@@ -457,7 +480,7 @@ function ConnectionEdgeLineComponent({
   const canDragBend = routing !== 'smart' && !locked && !isSelfLoop;
   let bendHint = 'Drag to move/bend this line';
   if (locked) {
-    bendHint = 'Locked · Click to select';
+    bendHint = 'Locked';
   } else if (isSelfLoop) {
     bendHint = 'Loops back to the same card · Drag an end along the card to move the loop';
   } else if (routing === 'l-shape') {
@@ -826,7 +849,7 @@ function ConnectionEdgeLineComponent({
                 <span
                   className="flex size-5 items-center justify-center rounded-full border bg-card shadow-sm"
                   style={{ borderColor: color, color }}
-                  title="Locked connection · Unlock it in Details to edit"
+                  title="Locked"
                   aria-label="Locked connection"
                   data-export-ignore="true"
                 >

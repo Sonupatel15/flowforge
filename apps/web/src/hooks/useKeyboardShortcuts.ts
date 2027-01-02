@@ -314,7 +314,7 @@ export function useKeyboardShortcuts(readOnly: boolean, canUnlockSheet = false):
           return;
         case 'v':
           if (ui.viewMode === '2d') {
-            ui.setCanvasTool('select');
+            ui.setCanvasTool(event.shiftKey ? 'lasso' : 'select');
           }
           return;
         case 'h':

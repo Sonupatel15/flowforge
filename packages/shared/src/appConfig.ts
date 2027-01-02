@@ -75,6 +75,15 @@ export const APP_CONFIG = {
     /** Largest accepted request body (sheet imports with images are the big ones). */
     maxBodyBytes: 5 * 1024 * 1024,
   },
+
+  /** Switches for optional parts of the web app. */
+  features: {
+    /**
+     * Show the "Install app" button in the top bar when the browser offers installation.
+     * Offline support (the service worker) works either way; this only hides the button.
+     */
+    showInstallApp: false,
+  },
 } as const;
 
 export type RateLimitName = keyof typeof APP_CONFIG.rateLimits.rules;

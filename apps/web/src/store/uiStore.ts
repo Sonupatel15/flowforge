@@ -5,13 +5,14 @@ import {
   type EdgeType,
   type NodeCategory,
   type Story,
+  type StoryStep,
 } from '@flowforge/shared';
 import { create } from 'zustand';
 
 import type { FocusState } from '@/lib/highlight';
 import { readStoredUserName, writeStoredUserName } from '@/lib/identity';
 import { LAYOUT_SPACINGS, type LayoutSpacing } from '@/lib/layout';
-import type { CaptureScope, ExportTheme, ImageFormat } from '@/lib/viewCommands';
+import type { CaptureScope, ExportBackground, ExportTheme, ImageFormat } from '@/lib/viewCommands';
 
 export type ViewMode = '2d' | '3d';
 export type ThemePreference = 'light' | 'dark' | 'system';
@@ -44,11 +45,22 @@ export interface PendingImport {
   bytes?: number;
 }
 
-export type CanvasTool = 'select' | 'pan' | 'connect' | 'laser' | 'pen' | 'highlighter' | 'eraser';
+export type CanvasTool =
+  | 'select'
+  | 'lasso'
+  | 'pan'
+  | 'connect'
+  | 'laser'
+  | 'pen'
+  | 'highlighter'
+  | 'eraser';
 /** Pen, highlighter and eraser share one drawing mode and toolbar. */
 export function isDrawingCanvasTool(tool: CanvasTool): boolean {
   return tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
 }
+
+/** Whole-stroke eraser, or a paint-style one that removes only the part under the cursor. */
+export type EraserMode = 'stroke' | 'partial';
 
 export type CanvasBackground = 'dots' | 'lines' | 'none';
 /** Faint page outlines on the canvas, so a diagram can be fitted to a slide or printed page. */
@@ -63,6 +75,8 @@ export interface ExportPrefs {
   transparent: boolean;
   padding: number;
   showGrid: boolean;
+  /** Pattern behind the diagram in copied / downloaded images. */
+  background: ExportBackground;
   showBadges: boolean;
   theme: ExportTheme;
   embedScene: boolean;
@@ -75,6 +89,7 @@ export const DEFAULT_EXPORT_PREFS: ExportPrefs = {
   transparent: false,
   padding: 48,
   showGrid: false,
+  background: 'plain',
   showBadges: false,
   theme: 'current',
   embedScene: true,
@@ -109,6 +124,7 @@ const CARD_IO_KEY = 'flowforge:showCardIO';
 const CARD_VALUE_KEY = 'flowforge:showCardValue';
 const EDGE_FLOW_KEY = 'flowforge:showEdgeFlow';
 const LINE_BRIDGES_KEY = 'flowforge:lineBridges';
+const AVOID_CARDS_KEY = 'flowforge:avoidCards';
 const COMMENTS_KEY = 'flowforge:showComments';
 const SKETCH_KEY = 'flowforge:sketchMode';
 const LIBRARY_KEY = 'flowforge:libraryOpen';
@@ -119,7 +135,10 @@ function readExportPrefs(): ExportPrefs {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(EXPORT_PREFS_KEY) ?? 'null');
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { ...DEFAULT_EXPORT_PREFS, ...(parsed as Partial<ExportPrefs>) };
+      const stored = parsed as Partial<ExportPrefs>;
+      // Prefs saved before the background choice existed: "show grid" meant the dot grid.
+      const background = stored.background ?? (stored.showGrid ? 'dots' : 'plain');
+      return { ...DEFAULT_EXPORT_PREFS, ...stored, background };
     }
   } catch {
     // Ignore unavailable storage or bad JSON.
@@ -239,6 +258,7 @@ interface UiState {
   trafficSimulation: boolean;
   penColor: string;
   penWidth: number;
+  eraserMode: EraserMode;
   userName: string;
   autoRotate: boolean;
 
@@ -252,6 +272,13 @@ interface UiState {
   showEdgeFlow: boolean;
   /** Draw a small hop where one connection crosses another. */
   showLineBridges: boolean;
+  /** Curved and straight connections that would cross a card are routed around it instead. */
+  avoidCards: boolean;
+  /**
+   * A story drawn on the canvas as a numbered path (set while the story editor's "Show on
+   * canvas" is on); null hides it.
+   */
+  storyPath: { name: string; steps: StoryStep[] } | null;
   showComments: boolean;
   myReactions: MyReactions;
   /** Gap size used by auto-layout and packing. */
@@ -312,6 +339,7 @@ interface UiState {
   setTrafficSimulation: (enabled: boolean) => void;
   setPenColor: (color: string) => void;
   setPenWidth: (width: number) => void;
+  setEraserMode: (mode: EraserMode) => void;
   setUserName: (name: string) => void;
   setAutoRotate: (enabled: boolean) => void;
 
@@ -325,6 +353,8 @@ interface UiState {
   setShowCardValue: (show: boolean) => void;
   setShowEdgeFlow: (show: boolean) => void;
   setShowLineBridges: (show: boolean) => void;
+  setAvoidCards: (avoid: boolean) => void;
+  setStoryPath: (path: { name: string; steps: StoryStep[] } | null) => void;
   setShowComments: (show: boolean) => void;
   setMyReaction: (nodeId: string, emoji: string, mine: boolean) => void;
   clearMyReactions: (nodeId: string) => void;
@@ -382,6 +412,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   trafficSimulation: false,
   penColor: '#6366f1',
   penWidth: 4,
+  eraserMode: 'stroke',
   userName: readStoredUserName(),
   autoRotate: false,
 
@@ -394,6 +425,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   showCardValue: readStoredBool(CARD_VALUE_KEY, true),
   showEdgeFlow: readStoredBool(EDGE_FLOW_KEY, true),
   showLineBridges: readStoredBool(LINE_BRIDGES_KEY, true),
+  avoidCards: readStoredBool(AVOID_CARDS_KEY, false),
+  storyPath: null,
   showComments: readStoredBool(COMMENTS_KEY, true),
   myReactions: readMyReactions(),
   layoutSpacing: readStoredString(SPACING_KEY, LAYOUT_SPACINGS, 'normal'),
@@ -487,6 +520,7 @@ export const useUiStore = create<UiState>()((set, get) => ({
   setTrafficSimulation: (trafficSimulation) => set({ trafficSimulation }),
   setPenColor: (penColor) => set({ penColor }),
   setPenWidth: (penWidth) => set({ penWidth }),
+  setEraserMode: (eraserMode) => set({ eraserMode }),
   setUserName: (userName) => {
     writeStoredUserName(userName);
     set({ userName });
@@ -524,6 +558,11 @@ export const useUiStore = create<UiState>()((set, get) => ({
     writeStorage(LINE_BRIDGES_KEY, String(showLineBridges));
     set({ showLineBridges });
   },
+  setAvoidCards: (avoidCards) => {
+    writeStorage(AVOID_CARDS_KEY, String(avoidCards));
+    set({ avoidCards });
+  },
+  setStoryPath: (storyPath) => set({ storyPath }),
   setShowComments: (showComments) => {
     writeStorage(COMMENTS_KEY, String(showComments));
     set({ showComments });

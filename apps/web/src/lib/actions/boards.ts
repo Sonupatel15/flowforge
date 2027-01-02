@@ -6,6 +6,7 @@ import { useGraphStore } from '@/store/graphStore';
 import { useUiStore } from '@/store/uiStore';
 
 import { api, ApiError } from '../api';
+import { spreadForReadability } from '../importLayout';
 import { navigateHome, navigateToBoard } from '../router';
 import { useSessionStore } from '../session';
 import type { ArchitectureTemplate } from '../systemDesignLibrary';
@@ -38,7 +39,8 @@ export async function createBoard(name: string): Promise<void> {
 
 export async function createBoardFromTemplate(template: ArchitectureTemplate): Promise<void> {
   try {
-    const payload = template.build();
+    // Templates are drawn compactly; spread them so every arrow and its label stays readable.
+    const payload = spreadForReadability(template.build());
     const existingNames = new Set((await api.listBoards()).map((b) => b.name));
     let name = payload.name;
     let suffix = 2;

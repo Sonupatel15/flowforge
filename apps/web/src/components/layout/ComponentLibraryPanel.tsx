@@ -5,6 +5,7 @@ import { RoleAvatar } from '@/components/details/AppearancePicker';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { addNode, addStencilNode, createBoardFromTemplate } from '@/lib/actions';
+import { rankItems } from '@/lib/globalSearch';
 import {
   ARCHITECTURE_TEMPLATES,
   type ArchitectureTemplate,
@@ -34,21 +35,50 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
   }
 
   const templateCategories = ['All', ...new Set(ARCHITECTURE_TEMPLATES.map((t) => t.category))];
-  const filteredTemplates =
+  const trimmed = query.trim();
+  // One search box for both tabs: every word must match (name, description, group), best first.
+  const templatesInCategory =
     activeTemplateCategory === 'All'
       ? ARCHITECTURE_TEMPLATES
       : ARCHITECTURE_TEMPLATES.filter((t) => t.category === activeTemplateCategory);
+  const filteredTemplates = trimmed
+    ? rankItems(
+        templatesInCategory,
+        trimmed,
+        (t) => ({ title: t.name, keywords: `${t.description} ${t.category}` }),
+        templatesInCategory.length,
+      )
+    : templatesInCategory;
 
-  const trimmed = query.trim().toLowerCase();
-  const filtered = SYSTEM_DESIGN_STENCILS.filter((item) => {
-    const groupOk = activeGroup === 'all' || item.group === activeGroup;
-    const textOk =
-      !trimmed ||
-      item.label.toLowerCase().includes(trimmed) ||
-      item.subtitle.toLowerCase().includes(trimmed) ||
-      item.group.toLowerCase().includes(trimmed);
-    return groupOk && textOk;
-  });
+  const stencilsInGroup = SYSTEM_DESIGN_STENCILS.filter(
+    (item) => activeGroup === 'all' || item.group === activeGroup,
+  );
+  const filtered = trimmed
+    ? rankItems(
+        stencilsInGroup,
+        trimmed,
+        (item) => ({ title: item.label, keywords: `${item.subtitle} ${item.group} ${item.shape}` }),
+        stencilsInGroup.length,
+      )
+    : stencilsInGroup;
+  const searchField = (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
+      <Input
+        value={query}
+        aria-label={tab === 'components' ? 'Search components' : 'Search templates'}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && query) {
+            event.stopPropagation();
+            setQuery('');
+          }
+        }}
+        placeholder={tab === 'components' ? 'Search Kafka, Redis, LB, Sticky…' : 'Search onboarding, incident, CRM…'}
+        className="h-8 pl-8 text-xs"
+      />
+    </div>
+  );
 
   async function handleCreateFromTemplate(template: ArchitectureTemplate): Promise<void> {
     if (creatingTemplateId) return;
@@ -131,22 +161,7 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
       {tab === 'components' ? (
         <>
           <div className="space-y-2 border-b p-2.5">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 size-3.5 text-muted-foreground" />
-              <Input
-                value={query}
-                aria-label="Search components"
-                onChange={(event) => setQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' && query) {
-                    event.stopPropagation();
-                    setQuery('');
-                  }
-                }}
-                placeholder="Search Kafka, Redis, LB, Sticky…"
-                className="h-8 pl-8 text-xs"
-              />
-            </div>
+            {searchField}
             <div className="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -216,14 +231,25 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
               ))}
             </div>
             {filtered.length === 0 && (
-              <p className="py-8 text-center text-xs text-muted-foreground">
-                No matching components.
-              </p>
+              <div className="space-y-2 py-8 text-center text-xs text-muted-foreground">
+                <p>No matching components{activeGroup === 'all' ? '' : ' in this group'}.</p>
+                {activeGroup !== 'all' && (
+                  <button type="button" className="text-primary underline" onClick={() => setActiveGroup('all')}>
+                    Search all groups
+                  </button>
+                )}
+                {filteredTemplates.length > 0 && (
+                  <button type="button" className="block w-full text-primary underline" onClick={() => setTab('templates')}>
+                    {filteredTemplates.length} matching template{filteredTemplates.length === 1 ? '' : 's'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </>
       ) : (
         <div className="flex flex-1 flex-col overflow-hidden">
+          <div className="border-b px-2.5 pt-2.5">{searchField}</div>
           <div className="flex flex-wrap gap-1 border-b p-2">
             {templateCategories.map((cat) => (
               <button
@@ -244,9 +270,12 @@ export function ComponentLibraryPanel(): React.JSX.Element | null {
           <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
             <UserTemplatesSection />
             <p className="text-[11px] text-muted-foreground">
-              Start a new sheet from Org, Workflow, ER Schema, Brainstorm, or System Design
-              templates.
+              Start a new sheet from Business process, Product, Org, Workflow, ER Schema,
+              Brainstorm or System Design templates.
             </p>
+            {filteredTemplates.length === 0 && (
+              <p className="py-4 text-center text-xs text-muted-foreground">No matching templates.</p>
+            )}
             {filteredTemplates.map((tpl) => (
               <button
                 key={tpl.id}

@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { Tooltip } from '@/components/ui/tooltip';
+import { eraseStrokePart } from '@/lib/freehandErase';
 import { cn, createId } from '@/lib/utils';
 import { useGraphStore } from '@/store/graphStore';
 import { type CanvasTool, isDrawingCanvasTool, useUiStore } from '@/store/uiStore';
@@ -106,6 +107,8 @@ export function FreehandCanvasOverlay({
   const setPenColor = useUiStore((state) => state.setPenColor);
   const setPenWidth = useUiStore((state) => state.setPenWidth);
   const setCanvasTool = useUiStore((state) => state.setCanvasTool);
+  const eraserMode = useUiStore((state) => state.eraserMode);
+  const setEraserMode = useUiStore((state) => state.setEraserMode);
 
   const isDrawingTool = !readOnly && isDrawingCanvasTool(canvasTool);
   const capturesInput = isDrawingTool && !suspended;
@@ -146,7 +149,10 @@ export function FreehandCanvasOverlay({
     setEraserCursor({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
   }
 
-  /** Erases every stroke touched along the pointer path, so fast movements don't skip strokes. */
+  /**
+   * Erases along the pointer path, so fast movements don't skip strokes: whole strokes, or in
+   * partial mode only the part under the eraser.
+   */
   function eraseAlong(from: Point | null, to: Point): void {
     const radius = ERASER_RADIUS_PX / zoom;
     const samples: Point[] = [to];
@@ -158,6 +164,15 @@ export function FreehandCanvasOverlay({
       }
     }
     const graph = useGraphStore.getState();
+    if (eraserMode === 'partial') {
+      for (const stroke of graph.freehandStrokes) {
+        const pieces = eraseStrokePart(stroke, samples, radius, createId);
+        if (pieces) {
+          graph.splitStroke(stroke.id, pieces);
+        }
+      }
+      return;
+    }
     const hits = graph.freehandStrokes.filter((stroke) =>
       samples.some((sample) => strokeHit(stroke, sample, radius)),
     );
@@ -253,7 +268,7 @@ export function FreehandCanvasOverlay({
   const toolButtons: Array<{ tool: CanvasTool; label: string; icon: typeof PenTool }> = [
     { tool: 'pen', label: 'Pen (D) · hold Shift for a straight line', icon: PenTool },
     { tool: 'highlighter', label: 'Highlighter · hold Shift for a straight line', icon: Highlighter },
-    { tool: 'eraser', label: 'Eraser (E) · drag across strokes to remove them', icon: Eraser },
+    { tool: 'eraser', label: 'Eraser (E)', icon: Eraser },
   ];
 
   return (
@@ -364,6 +379,34 @@ export function FreehandCanvasOverlay({
               </Button>
             </Tooltip>
           ))}
+
+          {isEraser && (
+            <>
+              <div className="mx-0.5 h-4 w-px bg-border" />
+              <div className="flex rounded-full bg-muted p-0.5" role="group" aria-label="Eraser mode">
+                {(
+                  [
+                    { mode: 'stroke', label: 'Whole stroke', title: 'Removes every stroke the eraser touches' },
+                    { mode: 'partial', label: 'Partial', title: 'Removes only the part under the eraser, like Paint' },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    aria-pressed={eraserMode === option.mode}
+                    title={option.title}
+                    onClick={() => setEraserMode(option.mode)}
+                    className={cn(
+                      'rounded-full px-2 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                      eraserMode === option.mode && 'bg-background text-foreground shadow-sm',
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
 
           <div className="mx-0.5 h-4 w-px bg-border" />
 

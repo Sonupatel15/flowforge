@@ -233,6 +233,32 @@ describe('nodes and edges API', () => {
     expect(afterDelete.comments).toHaveLength(0);
   });
 
+  it('keeps canvas comment positions and threads replies (deleting the first deletes replies)', async () => {
+    const board = (await request(app).post('/api/boards').send({ name: 'Thread Board' })).body as Board;
+    const pin = (
+      await request(app)
+        .post(`/api/boards/${board.id}/comments`)
+        .send({ targetType: 'canvas', targetId: null, x: 120, y: 340, author: 'Alice', text: 'Here' })
+        .expect(201)
+    ).body;
+    expect(pin).toMatchObject({ x: 120, y: 340 });
+
+    const reply = (
+      await request(app)
+        .post(`/api/boards/${board.id}/comments`)
+        .send({ author: 'Bob', text: '@Alice agreed', parentId: pin.id })
+        .expect(201)
+    ).body;
+    expect(reply).toMatchObject({ parentId: pin.id, targetType: 'canvas', x: 120, y: 340 });
+
+    const fetched = (await request(app).get(`/api/boards/${board.id}`).expect(200)).body as Board;
+    expect(fetched.comments.map((comment) => comment.parentId ?? null)).toEqual([null, pin.id]);
+
+    await request(app).delete(`/api/boards/${board.id}/comments/${pin.id}`).expect(204);
+    const afterDelete = (await request(app).get(`/api/boards/${board.id}`)).body as Board;
+    expect(afterDelete.comments).toHaveLength(0);
+  });
+
   it('keeps every sheet, node and edge field in server mode (parity with browser mode)', async () => {
     const created = (
       await request(app)

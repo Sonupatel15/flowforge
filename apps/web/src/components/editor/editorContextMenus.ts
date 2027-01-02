@@ -2,6 +2,7 @@ import type { XYPosition } from '@xyflow/react';
 import {
   ArrowDownWideNarrow,
   ArrowRightLeft,
+  BoxSelect,
   BringToFront,
   ClipboardPaste,
   Component,
@@ -43,6 +44,7 @@ import { toast } from 'sonner';
 import {
   addNode,
   addSelfLoop,
+  addSwimlane,
   copyCanvasPngToClipboard,
   copySelection,
   copyStyle,
@@ -51,6 +53,7 @@ import {
   detachInstance,
   duplicateSelection,
   exportContainerImage,
+  fitSwimlanes,
   makeMaster,
   makeSameSize,
   openLinkedBoard,
@@ -63,6 +66,7 @@ import {
   runSwimlaneLayout,
   runTidyInsideContainer,
   runTidyUp,
+  selectContainerWithContents,
   selectInstances,
   startFramePresentation,
   toggleEdgeLock,
@@ -342,8 +346,33 @@ function nodeMenuItems(nodeId: string, ctx: ContextMenuContext): ContextMenuItem
         },
       ]
     : [];
+  const containerNoun = nodeObj?.shape === 'lane' ? 'lane' : 'frame';
   const containerItems: ContextMenuItem[] = isContainer
     ? [
+        {
+          label: `Select ${containerNoun} with everything inside`,
+          icon: BoxSelect,
+          onSelect: () => selectContainerWithContents(nodeId),
+        },
+        {
+          label: `Select only what is inside the ${containerNoun}`,
+          icon: ListChecks,
+          onSelect: () => selectContainerWithContents(nodeId, false),
+        },
+        ...(nodeObj?.shape === 'lane'
+          ? [
+              {
+                label: 'Fit lanes to their contents',
+                icon: Scaling,
+                onSelect: () => fitSwimlanes({ shrink: true }),
+              },
+              {
+                label: 'Add lane below the stack',
+                icon: Rows3,
+                onSelect: () => addSwimlane(),
+              },
+            ]
+          : []),
         {
           label: `Tidy inside ${nodeObj?.shape === 'lane' ? 'lane' : 'frame'}`,
           icon: Grid2x2Check,

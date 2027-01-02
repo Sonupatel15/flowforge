@@ -20,6 +20,8 @@ interface MentionTextareaProps {
   rows?: number;
   /** Ctrl/Cmd+Enter. */
   onSubmitShortcut?: () => void;
+  /** Focus the field when it appears (e.g. a reply box opened by a button). */
+  autoFocus?: boolean;
 }
 
 /** A textarea that suggests names after `@` (↑/↓ to choose, Enter or Tab to insert, Esc to close). */
@@ -32,6 +34,7 @@ export function MentionTextarea({
   maxLength,
   rows = 2,
   onSubmitShortcut,
+  autoFocus = false,
 }: MentionTextareaProps): React.JSX.Element {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [mention, setMention] = useState<MentionQuery | null>(null);
@@ -66,6 +69,7 @@ export function MentionTextarea({
         ref={textareaRef}
         value={value}
         aria-label={ariaLabel}
+        autoFocus={autoFocus}
         aria-autocomplete="list"
         aria-expanded={open}
         rows={rows}

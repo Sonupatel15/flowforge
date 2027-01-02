@@ -2,6 +2,7 @@ import {
   type Board,
   type BoardComment,
   type BoardSummary,
+  buildBoardComment,
   type ConnectionEdge,
   type CreateBoardInput,
   type CreateCommentInput,
@@ -13,6 +14,7 @@ import {
   type UpdateCommentInput,
   type UpdateEdgeInput,
   type UpdateNodeInput,
+  withoutCommentThread,
 } from '@flowforge/shared';
 
 import { CLIENT_ID } from './identity';
@@ -646,15 +648,12 @@ export const localDb = {
   async addComment(boardId: string, input: CreateCommentInput): Promise<BoardComment | null> {
     const board = await getRawBoard(boardId);
     if (!board) return null;
-    const comment: BoardComment = {
+    // Keeps the canvas spot and reply thread too (see buildBoardComment).
+    const comment = buildBoardComment(board.comments ?? [], input, {
       id: createId(),
-      targetType: input.targetType ?? 'board',
-      targetId: input.targetId ?? null,
       author: input.author || currentLocalUser || 'Reviewer',
-      text: input.text,
-      resolved: false,
       createdAt: nowIso(),
-    };
+    });
     const comments = [...(board.comments ?? []), comment];
     await putRawBoard({ ...board, comments, updatedAt: nowIso() });
     notifyBoardsChanged(boardId, 'board-updated');
@@ -683,7 +682,8 @@ export const localDb = {
   async deleteComment(boardId: string, commentId: string): Promise<boolean> {
     const board = await getRawBoard(boardId);
     if (!board) return false;
-    const comments = (board.comments ?? []).filter((c) => c.id !== commentId);
+    // Deleting the first comment of a thread deletes its replies too.
+    const comments = withoutCommentThread(board.comments ?? [], commentId);
     await putRawBoard({ ...board, comments, updatedAt: nowIso() });
     notifyBoardsChanged(boardId, 'board-updated');
     return true;

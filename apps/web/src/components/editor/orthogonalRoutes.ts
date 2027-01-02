@@ -51,6 +51,36 @@ function segmentCrossesBox(a: XYPosition, b: XYPosition, box: NodeBox): boolean 
   return minX < box.x + box.width && maxX > box.x && minY < box.y + box.height && maxY > box.y;
 }
 
+/**
+ * True when a straight line at any angle passes through the inside of one of the boxes
+ * (Liang–Barsky clipping against each box). Used to decide whether a line needs re-routing.
+ */
+export function lineCrossesBoxes(a: XYPosition, b: XYPosition, boxes: NodeBox[]): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  return boxes.some((box) => {
+    let t0 = 0;
+    let t1 = 1;
+    const edges: Array<[number, number]> = [
+      [-dx, a.x - box.x],
+      [dx, box.x + box.width - a.x],
+      [-dy, a.y - box.y],
+      [dy, box.y + box.height - a.y],
+    ];
+    for (const [p, q] of edges) {
+      if (p === 0) {
+        if (q <= 0) return false;
+        continue;
+      }
+      const t = q / p;
+      if (p < 0) t0 = Math.max(t0, t);
+      else t1 = Math.min(t1, t);
+      if (t0 >= t1) return false;
+    }
+    return true;
+  });
+}
+
 /** True when any leg of a right-angled polyline runs through one of the boxes. */
 export function polylineCrossesBoxes(points: XYPosition[], boxes: NodeBox[]): boolean {
   for (let index = 1; index < points.length; index += 1) {
