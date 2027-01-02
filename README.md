@@ -54,11 +54,11 @@ The full guide, covering every key name, value format and dashboard location, is
 
 ## Requirements
 
-| Tool             | Version                        | Notes                                                  |
-| ---------------- | ------------------------------ | ------------------------------------------------------ |
-| Node.js          | 20, 22 or 24 (LTS recommended) | <https://nodejs.org> – use the Windows installer (x64) |
-| pnpm             | 9 or newer                     | Enabled through Corepack (see below)                   |
-| A modern browser | Chrome, Edge or Firefox        | The 3D view needs WebGL (hardware acceleration on)     |
+| Tool             | Version                        | Notes                                                                                               |
+| ---------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Node.js          | 20, 22 or 24 (LTS recommended) | <https://nodejs.org> – use the Windows installer (x64)                                              |
+| pnpm             | 9 or newer                     | Enabled through Corepack (see below)                                                                |
+| A modern browser | Chrome, Edge or Firefox        | The full 3D view needs WebGL 2 (hardware acceleration on); without it a lightweight 3D view is used |
 
 `better-sqlite3` ships ready-made Windows binaries for the Node versions above, so **no C++ build tools are needed** in the normal case.
 
@@ -154,7 +154,7 @@ If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `app
 ### Layout
 
 - **Top bar** – board selector, search (cards, connections, comments and replies, story steps, plus features, library components, templates and other sheets), Guide, **Collaborate** (people, @attention, dot voting and the workshop timer in one place; a running vote or timer also shows as a chip), screenshot, 2D/3D toggle, Preview, Import, Export, Share, More, your name.
-- **Left toolbar** – add element (the _Connect_ tool is in this group), swimlane, draw (pen, highlighter, whole-stroke or partial eraser), comments (every comment thread on the sheet with replies and a red badge for comments that are new since you last looked; click one to jump to it), lasso select (**Shift + V**: draw any shape around cards to select them, e.g. what belongs to one lane; Shift adds to the selection), auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo and the undo history panel.
+- **Left toolbar** – add element (the _Connect_ tool and _Swimlane_ are in this group), draw (pen, highlighter, whole-stroke or partial eraser), comments (every comment thread on the sheet with replies and a red badge for comments that are new since you last looked; click one to jump to it), lasso select (**Shift + V**: draw any shape around cards to select them, e.g. what belongs to one lane; Shift adds to the selection), auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo and the undo history panel.
 - **Canvas** – the graph.
 - **Right panel** – details of whatever is selected (collapsible). With nothing selected it shows a board overview.
 
@@ -183,7 +183,7 @@ More editing tools:
 - **Connections** – connect a role to itself (_Connect to itself (loop)_), lock a connection (right-click or the Details panel), set **Via** to the role a flow passes through, and drag the middle segment of a right-angled line to move it.
 - **Spacing handles** – select 3 or more roles in a row or column and drag the handle between two of them to change every gap at once.
 - **Radial and swimlane layouts** – right-click the canvas, the selection toolbar or the command palette.
-- **Comment here** – right-click the canvas to pin a comment to a spot. The comments button in the left toolbar lists all comment threads (open / resolved), shows or hides them on the canvas, and jumps to the one you click. **Reply** under any comment (in that list, the details panel or a canvas pin) to keep a conversation together; type **@** to mention someone. Deleting the first comment of a thread deletes its replies.
+- **Comment here** – right-click the canvas to pin a comment to a spot. The comments button in the left toolbar lists all comment threads (open / resolved) and jumps to the one you click. Its _Show_ choice decides where comments appear: **On canvas** (pins and card badges, plus the lists), **List only** (only in that list and the details panel) or **Hidden**. **Reply** under any comment (in that list, the details panel or a canvas pin) to keep a conversation together; type **@** to mention someone. Deleting the first comment of a thread deletes its replies.
 - **Swimlanes and frames** – right-click one to select it with everything inside (or only what is inside), fit lanes to their contents or add a lane below. Dragging a lane's side handles resizes the whole stack of lanes together.
 - **Code blocks** – pick the language and the box colour on the block itself; text stays readable on light and dark colours.
 - **Route arrows around cards** (left toolbar → Canvas options, off by default): curved and straight arrows that would cross a card bend around it instead. Arrows with a hand-placed bend keep it.
@@ -207,7 +207,8 @@ Open it from **More → Architecture** or the command palette. Tabs:
 - **Focus** (details panel or right-click) highlights a role and its direct connections.
 - **What reaches this?** highlights everything that eventually flows into a role.
 - **Filters** (funnel icon) hide role categories or connection types.
-- **3D view** (press **G**) – click a sphere to fly the camera to it and see a floating card; hover a line to see what flows; use _Auto-rotate_ and _Reset camera_ at the bottom left.
+- **3D view** (press **G**) – click a sphere to fly the camera to it and see a floating card; hover a line to see what flows; use _Auto-rotate_ and _Reset camera_ at the bottom left. When the browser cannot use WebGL 2 (hardware acceleration off), a lightweight 3D view drawn without WebGL opens instead: drag to rotate, scroll to zoom, click a card or line to select it. If an older open tab cannot load the 3D code after an update, it offers to reload.
+- **Laser pointer** – the trail fades as before, and the card or arrow under the pointer glows. Click a card or arrow to mark it (click again to unmark); click and drag to draw a solid line that stays on the diagram. A loop marks everything inside it; an open line marks what it passes over. _Keep marks_ in the laser bar sets how long marks stay (until cleared, 1, 5 or 10 minutes, with a countdown), and _Clear all_ removes them. Marks stay when you put the laser away (a chip at the top offers to clear them) and never appear in exports.
 
 ### Presenting a story
 
@@ -376,7 +377,7 @@ Optional request headers: `X-User-Name` (URI-encoded name used for `createdBy`) 
 | `better-sqlite3` fails to install | Use Node 20, 22 or 24 (x64). Delete `node_modules` and run `pnpm install` again. As a last resort install “Desktop development with C++” from Visual Studio Build Tools |
 | “Ignored build scripts” warning   | `pnpm approve-builds` → select `better-sqlite3` and `esbuild` → `pnpm install`                                                                                          |
 | Port 4000 or 5173 already in use  | Change `PORT` in `.env` (and the proxy in `apps/web/vite.config.ts`), or close the other program                                                                        |
-| 3D view says it could not start   | Turn on _Use hardware acceleration_ in the browser settings, then reload                                                                                                |
+| 3D view says it could not start   | Turn on _Use hardware acceleration_ in the browser settings, then reload (meanwhile the lightweight 3D view is used)                                                    |
 | Want to start over                | `pnpm seed` resets the database to the example board                                                                                                                    |
 
 ---

@@ -851,14 +851,6 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
             active={canvasTool === 'pan'}
             onClick={() => setCanvasTool('pan')}
           />
-          {!readOnly && (
-            <ToolButton
-              label="Swimlane"
-              description="Add a lane per actor. Drag a lane to move everything in it; drag its corners to resize the whole stack; right-click for lane options."
-              icon={Rows3}
-              onClick={() => addSwimlane()}
-            />
-          )}
           {readOnly && (
             <ToolButton
               label="Glowing Laser Pointer (K)"
@@ -965,7 +957,7 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
         <>
           <ToolGroupButton
             label="Add Element"
-            description="Role cards, connections, text labels, headings, sticky notes, code blocks and frames."
+            description="Connections, role cards, text labels, headings, sticky notes, code blocks, frames and swimlanes."
             icon={Plus}
             variants={[
               // Connecting is a 2D canvas tool.
@@ -1025,6 +1017,13 @@ export function LeftToolbar({ readOnly }: LeftToolbarProps): React.JSX.Element {
                 description: 'Container that moves its contents',
                 icon: SquareDashed,
                 onSelect: () => addStencilNode(stencilById('frame-vpc')),
+              },
+              {
+                id: 'lane',
+                label: 'Swimlane',
+                description: 'A lane per actor; new lanes stack under the last one',
+                icon: Rows3,
+                onSelect: () => addSwimlane(),
               },
             ]}
           />

@@ -5,7 +5,6 @@ import { CommentReplies } from '@/components/details/CommentReplies';
 import { MentionText } from '@/components/details/MentionText';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import { useKnownNames } from '@/hooks/useMentions';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
@@ -20,7 +19,7 @@ import {
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { useCommentReadStore } from '@/store/commentReadStore';
 import { useGraphStore } from '@/store/graphStore';
-import { useUiStore } from '@/store/uiStore';
+import { type CommentsMode, useUiStore } from '@/store/uiStore';
 
 type CommentFilter = 'open' | 'resolved' | 'all';
 
@@ -36,14 +35,32 @@ function mostRecentFirst(a: CommentThread, b: CommentThread): number {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
+const MODES: Array<{ value: CommentsMode; label: string; description: string }> = [
+  {
+    value: 'canvas',
+    label: 'On canvas',
+    description: 'Pins and card badges on the canvas, and in the lists',
+  },
+  {
+    value: 'panel',
+    label: 'List only',
+    description: 'Only here and in the details panel; nothing on the canvas',
+  },
+  { value: 'hidden', label: 'Hidden', description: 'Hidden everywhere except this list' },
+];
+
+const SEGMENT_CLASS =
+  'flex-1 rounded px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
 /**
  * Every comment thread on the sheet in one list (cards, connections, canvas pins and the sheet
- * itself), with replies, a switch for the on-canvas badges and pins, and a count of comments that
+ * itself), with replies, a choice of where comments show (canvas, lists only, hidden), and a count of comments that
  * are new since you last opened it. Clicking a comment jumps to it.
  */
 export function CommentsPanel(): React.JSX.Element {
-  const showComments = useUiStore((state) => state.showComments);
-  const setShowComments = useUiStore((state) => state.setShowComments);
+  const commentsMode = useUiStore((state) => state.commentsMode);
+  const setCommentsMode = useUiStore((state) => state.setCommentsMode);
+  const commentsShown = commentsMode !== 'hidden';
   const userName = useUiStore((state) => state.userName);
   const comments = useGraphStore((state) => state.comments);
   const nodes = useGraphStore((state) => state.nodes);
@@ -93,17 +110,17 @@ export function CommentsPanel(): React.JSX.Element {
     <Popover open={open} onOpenChange={handleOpenChange}>
       <Tooltip
         content="Comments"
-        description={`See every comment on this sheet, reply, and show or hide them on the canvas (${openCount} open${unreadCount > 0 ? `, ${unreadCount} new` : ''}).`}
+        description={`See every comment on this sheet, reply, and choose whether they show on the canvas, only in the lists, or not at all (${openCount} open${unreadCount > 0 ? `, ${unreadCount} new` : ''}).`}
         side="right"
       >
         <PopoverTrigger asChild>
           <Button
-            variant={showComments ? 'secondary' : 'ghost'}
+            variant={commentsShown ? 'secondary' : 'ghost'}
             size="icon"
             aria-label={buttonLabel}
-            className={cn('relative size-10 shrink-0 sm:size-11', showComments && 'text-primary')}
+            className={cn('relative size-10 shrink-0 sm:size-11', commentsShown && 'text-primary')}
           >
-            {showComments ? (
+            {commentsShown ? (
               <MessageSquare className="size-5" />
             ) : (
               <MessageSquareOff className="size-5" />
@@ -138,14 +155,32 @@ export function CommentsPanel(): React.JSX.Element {
                 </span>
               )}
             </h3>
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-              Show on canvas
-              <Switch
-                checked={showComments}
-                onCheckedChange={setShowComments}
-                aria-label="Show comments on the canvas"
-              />
-            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <span id="comments-mode-label" className="shrink-0 text-xs text-muted-foreground">
+              Show
+            </span>
+            <div
+              className="flex flex-1 rounded-md bg-muted p-0.5"
+              role="group"
+              aria-labelledby="comments-mode-label"
+            >
+              {MODES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={commentsMode === option.value}
+                  title={option.description}
+                  onClick={() => setCommentsMode(option.value)}
+                  className={cn(
+                    SEGMENT_CLASS,
+                    commentsMode === option.value && 'bg-background text-foreground shadow-sm',
+                  )}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
           </div>
           <div className="flex rounded-md bg-muted p-0.5" role="group" aria-label="Which comments">
             {FILTERS.map((option) => (
@@ -155,7 +190,7 @@ export function CommentsPanel(): React.JSX.Element {
                 aria-pressed={filter === option.value}
                 onClick={() => setFilter(option.value)}
                 className={cn(
-                  'flex-1 rounded px-2 py-0.5 text-xs font-medium text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  SEGMENT_CLASS,
                   filter === option.value && 'bg-background text-foreground shadow-sm',
                 )}
               >

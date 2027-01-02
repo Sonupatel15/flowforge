@@ -23,14 +23,15 @@ interface CommentSectionProps {
 
 /**
  * Reviewer & viewer comment thread. Intentionally enabled even in read-only mode
- * so reviewers can leave feedback, and completely hidden when "Hide all comments" is active.
+ * so reviewers can leave feedback, and hidden when comments are set to "Hidden" (but not for "List only").
  */
 export function CommentSection({
   targetType,
   targetId,
   title = 'Reviewer comments',
 }: CommentSectionProps): React.JSX.Element | null {
-  const showComments = useUiStore((state) => state.showComments);
+  // Shown unless comments are hidden; "list only" hides them on the canvas but not here.
+  const commentsHidden = useUiStore((state) => state.commentsMode === 'hidden');
   const userName = useUiStore((state) => state.userName);
   const setUserName = useUiStore((state) => state.setUserName);
   const allComments = useGraphStore((state) => state.comments);
@@ -44,7 +45,7 @@ export function CommentSection({
   const knownNames = useKnownNames();
   const attentionIds = new Set(useAttentionComments().map((comment) => comment.id));
 
-  if (!showComments) {
+  if (commentsHidden) {
     return null;
   }
 

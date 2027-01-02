@@ -71,6 +71,7 @@ import { FloatingConnectionToolbar } from './FloatingConnectionToolbar';
 import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import type { ConnectionFlowEdge, RoleFlowNode } from './flowTypes';
 import { FreehandCanvasOverlay } from './FreehandCanvasOverlay';
+import { LaserMarksLayer } from './LaserMarksLayer';
 import { LaserPointerOverlay } from './LaserPointerOverlay';
 import { LassoSelectOverlay } from './LassoSelectOverlay';
 import { LintBadgesOverlay } from './LintBadgesOverlay';
@@ -678,6 +679,7 @@ export function GraphEditor2D({ readOnly, theme, sheetLocked = false }: GraphEdi
           />
         )}
         <CollaborationLayer readOnly={readOnly} />
+        <LaserMarksLayer />
         {!isPresenting && (
           <>
             <FreehandCanvasOverlay

@@ -28,6 +28,7 @@ import { PresentationOverlay } from '@/components/present/PresentationOverlay';
 import { StoryToolsOverlay } from '@/components/present/StoryToolsOverlay';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { Lite3DView } from '@/components/view3d/Lite3DView';
 import { WebGLErrorBoundary } from '@/components/view3d/WebGLErrorBoundary';
 import { WalkthroughLayer } from '@/components/walkthrough/WalkthroughLayer';
 import { useBoardSession } from '@/hooks/useBoardSession';
@@ -35,17 +36,47 @@ import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
 import { useMasterSync } from '@/hooks/useMasterSync';
 import { usePresence } from '@/hooks/usePresence';
 import { useSheetAccess } from '@/hooks/useSheetAccess';
-import { useResolvedTheme } from '@/hooks/useTheme';
+import { type ResolvedTheme, useResolvedTheme } from '@/hooks/useTheme';
 import { createBoard } from '@/lib/actions';
 import { isLocalStorageMode, setApiUserName } from '@/lib/api';
 import { restoreLinkedFile, useLinkedFileStore } from '@/lib/fileAccess';
 import { useRoute } from '@/lib/router';
 import { useNeedsEmailConfirmation, useSessionStore } from '@/lib/session';
+import { detectWebGL } from '@/lib/webgl';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { useUiStore } from '@/store/uiStore';
 
 const Graph3D = lazy(() => import('@/components/view3d/Graph3D'));
+
+/**
+ * The 3D view: the full WebGL one when the browser supports WebGL 2, otherwise (e.g. hardware
+ * acceleration off) the lightweight one drawn without WebGL.
+ */
+function View3D({
+  boardId,
+  theme,
+}: {
+  boardId: string | null;
+  theme: ResolvedTheme;
+}): React.JSX.Element {
+  if (detectWebGL() !== 'webgl2') {
+    return (
+      <Lite3DView
+        key={boardId}
+        theme={theme}
+        reason="this browser cannot use WebGL right now. Turning on hardware acceleration in the browser settings gives the full 3D view."
+      />
+    );
+  }
+  return (
+    <WebGLErrorBoundary key={boardId} theme={theme}>
+      <Suspense fallback={<LoadingView />}>
+        <Graph3D key={boardId} theme={theme} />
+      </Suspense>
+    </WebGLErrorBoundary>
+  );
+}
 const HistoryPanel = lazy(() =>
   import('@/components/layout/HistoryPanel').then((m) => ({ default: m.HistoryPanel })),
 );
@@ -197,11 +228,7 @@ export function App(): React.JSX.Element {
             theme={theme}
           />
         ) : (
-          <WebGLErrorBoundary>
-            <Suspense fallback={<LoadingView />}>
-              <Graph3D key={boardId} theme={theme} />
-            </Suspense>
-          </WebGLErrorBoundary>
+          <View3D boardId={boardId} theme={theme} />
         );
       break;
   }
