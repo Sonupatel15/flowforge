@@ -1,11 +1,21 @@
+import type { Position } from '@flowforge/shared';
 import { useReactFlow } from '@xyflow/react';
-import { Flame, X } from 'lucide-react';
+import { Eraser, Flame, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { cn } from '@/lib/utils';
+import { formatRemaining, isClosedStroke, targetAtPoint } from '@/lib/laserMarks';
+import { type LassoItem, lassoSelection } from '@/lib/lasso';
+import { cn, createId } from '@/lib/utils';
+import {
+  LASER_KEEP_OPTIONS,
+  type LaserKeep,
+  type LaserTarget,
+  useLaserStore,
+} from '@/store/laserStore';
 
 import { useOverlayWheelZoom } from './canvasZoom';
+import type { RoleNodeData } from './flowTypes';
 
 interface TrailPoint {
   x: number;
@@ -21,6 +31,23 @@ const LASER_COLORS = [
 ] as const;
 
 const TRAIL_LIFETIME_MS = 720;
+/** Screen pixels the pointer must move while held before a click becomes a drawn line. */
+const DRAG_THRESHOLD = 4;
+/** A line that ends this close (screen pixels) to its start is a loop: it marks what it encloses. */
+const LOOP_CLOSE_DISTANCE = 40;
+const CONTAINER_SHAPES = new Set(['lane', 'frame']);
+
+function keepLabel(keep: LaserKeep): string {
+  return keep === 0 ? 'Until cleared' : `${keep} min`;
+}
+
+function targetKey(target: LaserTarget): string {
+  return `${target.kind}:${target.id}`;
+}
+
+function targetUnder(clientX: number, clientY: number): LaserTarget | null {
+  return targetAtPoint(document.elementsFromPoint(clientX, clientY));
+}
 
 interface LaserPointerOverlayProps {
   active: boolean;
@@ -30,6 +57,11 @@ interface LaserPointerOverlayProps {
 /**
  * 60fps tapered glowing laser pointer overlay using HTML5 Canvas + requestAnimationFrame.
  * Renders smooth quadratic segments with neon outer glow, vivid core, and white-hot tip.
+ *
+ * Besides the fading trail: the card or arrow under the pointer glows; a click marks (or unmarks)
+ * it; click-and-drag draws a solid line that stays on the diagram. A loop marks everything inside
+ * it, an open line marks what it passes over. Marks and lines live in the laser store and are drawn
+ * by LaserMarksLayer, so they stay after the laser is put away until cleared or timed out.
  */
 export function LaserPointerOverlay({
   active,
@@ -40,16 +72,51 @@ export function LaserPointerOverlay({
   const pointsRef = useRef<TrailPoint[]>([]);
   const cursorRef = useRef<{ x: number; y: number } | null>(null);
   const isDownRef = useRef(false);
+  /** The press in progress: where it started, the line so far (client coords) and what it crossed. */
+  const pressRef = useRef<{
+    pointerId: number;
+    start: Position;
+    dragging: boolean;
+    clientPoints: Position[];
+    crossed: Map<string, LaserTarget>;
+  } | null>(null);
+  /** The line being drawn, in canvas-local pixels, painted solid by the render loop. */
+  const draftRef = useRef<Position[]>([]);
   const [colorIndex, setColorIndex] = useState(0);
   const colorRef = useRef<(typeof LASER_COLORS)[number]>(LASER_COLORS[0]);
   colorRef.current = LASER_COLORS[colorIndex];
+  const keep = useLaserStore((state) => state.keep);
+  const markCount = useLaserStore((state) => state.marks.length + state.strokes.length);
+  const nextExpiry = useLaserStore((state) => {
+    let soonest: number | null = null;
+    for (const item of [...state.marks, ...state.strokes]) {
+      if (item.expiresAt !== null && (soonest === null || item.expiresAt < soonest)) {
+        soonest = item.expiresAt;
+      }
+    }
+    return soonest;
+  });
+  const [now, setNow] = useState(() => Date.now());
 
   useOverlayWheelZoom(canvasRef, reactFlow, active);
+
+  useEffect(() => {
+    useLaserStore.getState().setColor(LASER_COLORS[colorIndex].hex);
+  }, [colorIndex]);
+
+  // Ticks the countdown in the toolbar.
+  useEffect(() => {
+    if (!active || nextExpiry === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active, nextExpiry]);
 
   useEffect(() => {
     if (!active) {
       pointsRef.current = [];
       cursorRef.current = null;
+      pressRef.current = null;
+      draftRef.current = [];
       return;
     }
 
@@ -133,6 +200,26 @@ export function LaserPointerOverlay({
         }
       }
 
+      // The line being drawn: solid, like the kept lines LaserMarksLayer shows.
+      const draft = draftRef.current;
+      if (draft.length >= 2) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(draft[0].x, draft[0].y);
+        for (let i = 1; i < draft.length; i++) {
+          ctx.lineTo(draft[i].x, draft[i].y);
+        }
+        ctx.strokeStyle = palette.glow;
+        ctx.globalAlpha = 0.6;
+        ctx.lineWidth = 10;
+        ctx.stroke();
+        ctx.strokeStyle = palette.hex;
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+
       // Draw glowing laser dot at live cursor position
       const tip = cursorRef.current;
       if (tip) {
@@ -169,6 +256,7 @@ export function LaserPointerOverlay({
     const x = clientX - rect.left;
     const y = clientY - rect.top;
     cursorRef.current = { x, y };
+    trackPress(clientX, clientY, x, y);
     const pts = pointsRef.current;
     const last = pts[pts.length - 1];
     if (!last || Math.hypot(x - last.x, y - last.y) >= 2.5) {
@@ -179,28 +267,116 @@ export function LaserPointerOverlay({
     }
   }
 
+  /** While the button is held: turn the press into a line once it moves, and note what it crosses. */
+  function trackPress(clientX: number, clientY: number, x: number, y: number): void {
+    const press = pressRef.current;
+    if (!press) return;
+    if (!press.dragging) {
+      if (Math.hypot(clientX - press.start.x, clientY - press.start.y) < DRAG_THRESHOLD) return;
+      press.dragging = true;
+      const rect = canvasRef.current?.getBoundingClientRect();
+      draftRef.current = rect ? [{ x: press.start.x - rect.left, y: press.start.y - rect.top }] : [];
+    }
+    const last = press.clientPoints[press.clientPoints.length - 1];
+    if (last && Math.hypot(clientX - last.x, clientY - last.y) < 2.5) return;
+    press.clientPoints.push({ x: clientX, y: clientY });
+    draftRef.current.push({ x, y });
+    const target = targetUnder(clientX, clientY);
+    if (target) press.crossed.set(targetKey(target), target);
+  }
+
+  /** Cards and arrows inside a loop drawn on screen (points in client coordinates). */
+  function enclosedTargets(clientPoints: Position[]): LaserTarget[] {
+    const polygon = clientPoints.map((point) => reactFlow.screenToFlowPosition(point));
+    const items: LassoItem[] = [];
+    for (const node of reactFlow.getNodes()) {
+      if (node.hidden) continue;
+      const internal = reactFlow.getInternalNode(node.id);
+      const width = node.measured?.width ?? node.width ?? 0;
+      const height = node.measured?.height ?? node.height ?? 0;
+      if (!internal || width === 0 || height === 0) continue;
+      items.push({
+        id: node.id,
+        x: internal.internals.positionAbsolute.x,
+        y: internal.internals.positionAbsolute.y,
+        width,
+        height,
+        container: CONTAINER_SHAPES.has((node.data as RoleNodeData | undefined)?.role?.shape ?? ''),
+      });
+    }
+    const picked = lassoSelection(items, reactFlow.getEdges(), polygon);
+    return [
+      ...picked.nodeIds.map((id): LaserTarget => ({ kind: 'node', id })),
+      ...picked.edgeIds.map((id): LaserTarget => ({ kind: 'edge', id })),
+    ];
+  }
+
+  function handlePointerDown(event: React.PointerEvent<HTMLCanvasElement>): void {
+    isDownRef.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    if (event.button === 0) {
+      pressRef.current = {
+        pointerId: event.pointerId,
+        start: { x: event.clientX, y: event.clientY },
+        dragging: false,
+        clientPoints: [{ x: event.clientX, y: event.clientY }],
+        crossed: new Map(),
+      };
+      const target = targetUnder(event.clientX, event.clientY);
+      if (target) pressRef.current.crossed.set(targetKey(target), target);
+    }
+    recordPoint(event.clientX, event.clientY);
+  }
+
+  function handlePointerUp(event: React.PointerEvent<HTMLCanvasElement>): void {
+    isDownRef.current = false;
+    const press = pressRef.current;
+    pressRef.current = null;
+    draftRef.current = [];
+    if (!press || press.pointerId !== event.pointerId) return;
+    const laser = useLaserStore.getState();
+    const color = colorRef.current.hex;
+    if (!press.dragging) {
+      const target = targetUnder(event.clientX, event.clientY);
+      if (target) laser.toggleMark(target, color);
+      return;
+    }
+    const points = press.clientPoints;
+    laser.addStroke(
+      createId(),
+      points.map((point) => reactFlow.screenToFlowPosition(point)),
+      color,
+    );
+    const targets = isClosedStroke(points, LOOP_CLOSE_DISTANCE)
+      ? enclosedTargets(points)
+      : [...press.crossed.values()];
+    if (targets.length > 0) laser.mark(targets, color);
+  }
+
+  function handlePointerCancel(): void {
+    isDownRef.current = false;
+    pressRef.current = null;
+    draftRef.current = [];
+  }
+
   return (
     <div className="pointer-events-none absolute inset-0 z-40">
       <canvas
         ref={canvasRef}
         className="pointer-events-auto size-full cursor-none touch-none"
-        onPointerDown={(e) => {
-          isDownRef.current = true;
-          e.currentTarget.setPointerCapture(e.pointerId);
-          recordPoint(e.clientX, e.clientY);
-        }}
+        onPointerDown={handlePointerDown}
         onPointerMove={(e) => {
           recordPoint(e.clientX, e.clientY);
+          if (!pressRef.current) {
+            useLaserStore.getState().setHover(targetUnder(e.clientX, e.clientY));
+          }
         }}
-        onPointerUp={() => {
-          isDownRef.current = false;
-        }}
-        onPointerCancel={() => {
-          isDownRef.current = false;
-        }}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onPointerLeave={() => {
-          isDownRef.current = false;
+          if (!pressRef.current) isDownRef.current = false;
           cursorRef.current = null;
+          useLaserStore.getState().setHover(null);
         }}
       />
 
@@ -223,6 +399,38 @@ export function LaserPointerOverlay({
             />
           ))}
         </div>
+        <label className="flex items-center gap-1 border-l pl-2 text-muted-foreground">
+          Keep marks
+          <select
+            value={keep}
+            onChange={(event) =>
+              useLaserStore.getState().setKeep(Number(event.target.value) as LaserKeep)
+            }
+            className="h-6 rounded border border-input bg-background px-1 text-xs text-foreground"
+            title="How long marks and lines stay on the sheet"
+          >
+            {LASER_KEEP_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {keepLabel(option)}
+              </option>
+            ))}
+          </select>
+        </label>
+        {nextExpiry !== null && (
+          <span className="tabular-nums text-muted-foreground" title="Time until the next mark clears">
+            {formatRemaining(nextExpiry, now)}
+          </span>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 gap-1 px-2 text-xs"
+          disabled={markCount === 0}
+          onClick={() => useLaserStore.getState().clearAll()}
+          title="Remove every laser line and mark"
+        >
+          <Eraser className="size-3.5" /> Clear all{markCount > 0 ? ` (${markCount})` : ''}
+        </Button>
         <Button
           variant="ghost"
           size="icon-sm"

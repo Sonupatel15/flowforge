@@ -32,12 +32,17 @@ export function commentTargetLabel(
 /**
  * Shows a comment where it lives: selects its card or connection and opens the details panel
  * (where the thread is), pans to a canvas pin, or opens the sheet overview for sheet comments.
- * Comments are switched on first if they were hidden.
+ * Comments are switched on first if they were hidden (on the canvas for a canvas pin, otherwise
+ * at least in the lists).
  */
 export function revealComment(comment: BoardComment): void {
   const graph = useGraphStore.getState();
   const ui = useUiStore.getState();
-  ui.setShowComments(true);
+  if (comment.targetType === 'canvas') {
+    ui.setCommentsMode('canvas');
+  } else if (ui.commentsMode === 'hidden') {
+    ui.setCommentsMode('panel');
+  }
   if (comment.targetType === 'node' && comment.targetId) {
     graph.selectNode(comment.targetId);
     getViewCommands().focusNodes([comment.targetId]);

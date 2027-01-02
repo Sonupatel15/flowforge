@@ -65,6 +65,13 @@ export type EraserMode = 'stroke' | 'partial';
 export type CanvasBackground = 'dots' | 'lines' | 'none';
 /** Faint page outlines on the canvas, so a diagram can be fitted to a slide or printed page. */
 export type PageGuide = 'none' | 'slide' | 'a4' | 'letter';
+
+/**
+ * Where comments show: on the canvas (pins and card badges) and in the lists, only in the lists
+ * (Comments panel and details panel), or hidden everywhere but the Comments panel.
+ */
+export const COMMENTS_MODES = ['canvas', 'panel', 'hidden'] as const;
+export type CommentsMode = (typeof COMMENTS_MODES)[number];
 export const PAGE_GUIDES: readonly PageGuide[] = ['none', 'slide', 'a4', 'letter'];
 
 /** Last-used image export settings; Copy PNG and quick exports reuse them. */
@@ -126,6 +133,7 @@ const EDGE_FLOW_KEY = 'flowforge:showEdgeFlow';
 const LINE_BRIDGES_KEY = 'flowforge:lineBridges';
 const AVOID_CARDS_KEY = 'flowforge:avoidCards';
 const COMMENTS_KEY = 'flowforge:showComments';
+const COMMENTS_MODE_KEY = 'flowforge:commentsMode';
 const SKETCH_KEY = 'flowforge:sketchMode';
 const LIBRARY_KEY = 'flowforge:libraryOpen';
 const EXPORT_PREFS_KEY = 'flowforge:exportPrefs';
@@ -156,6 +164,12 @@ function readStoredString<T extends string>(key: string, allowed: readonly T[], 
     // Ignore unavailable storage.
   }
   return fallback;
+}
+
+/** Saved comments mode; older saves only had the on/off "show comments" switch. */
+function readCommentsMode(): CommentsMode {
+  const legacy: CommentsMode = readStoredBool(COMMENTS_KEY, true) ? 'canvas' : 'hidden';
+  return readStoredString(COMMENTS_MODE_KEY, COMMENTS_MODES, legacy);
 }
 
 function readStoredBool(key: string, fallback: boolean): boolean {
@@ -279,6 +293,8 @@ interface UiState {
    * canvas" is on); null hides it.
    */
   storyPath: { name: string; steps: StoryStep[] } | null;
+  commentsMode: CommentsMode;
+  /** Comments on the canvas (pins and card badges): commentsMode === 'canvas'. */
   showComments: boolean;
   myReactions: MyReactions;
   /** Gap size used by auto-layout and packing. */
@@ -355,6 +371,8 @@ interface UiState {
   setShowLineBridges: (show: boolean) => void;
   setAvoidCards: (avoid: boolean) => void;
   setStoryPath: (path: { name: string; steps: StoryStep[] } | null) => void;
+  setCommentsMode: (mode: CommentsMode) => void;
+  /** On = 'canvas', off = 'hidden' (kept for the single on/off toggles). */
   setShowComments: (show: boolean) => void;
   setMyReaction: (nodeId: string, emoji: string, mine: boolean) => void;
   clearMyReactions: (nodeId: string) => void;
@@ -427,7 +445,8 @@ export const useUiStore = create<UiState>()((set, get) => ({
   showLineBridges: readStoredBool(LINE_BRIDGES_KEY, true),
   avoidCards: readStoredBool(AVOID_CARDS_KEY, false),
   storyPath: null,
-  showComments: readStoredBool(COMMENTS_KEY, true),
+  commentsMode: readCommentsMode(),
+  showComments: readCommentsMode() === 'canvas',
   myReactions: readMyReactions(),
   layoutSpacing: readStoredString(SPACING_KEY, LAYOUT_SPACINGS, 'normal'),
 
@@ -563,10 +582,12 @@ export const useUiStore = create<UiState>()((set, get) => ({
     set({ avoidCards });
   },
   setStoryPath: (storyPath) => set({ storyPath }),
-  setShowComments: (showComments) => {
-    writeStorage(COMMENTS_KEY, String(showComments));
-    set({ showComments });
+  setCommentsMode: (commentsMode) => {
+    writeStorage(COMMENTS_MODE_KEY, commentsMode);
+    writeStorage(COMMENTS_KEY, String(commentsMode !== 'hidden'));
+    set({ commentsMode, showComments: commentsMode === 'canvas' });
   },
+  setShowComments: (showComments) => get().setCommentsMode(showComments ? 'canvas' : 'hidden'),
   setMyReaction: (nodeId, emoji, mine) => {
     const current = get().myReactions[nodeId] ?? [];
     const nextForNode = mine
