@@ -9,6 +9,7 @@ import { useWalkthroughStore } from '@/store/walkthroughStore';
 import { downloadDataUrl, downloadText } from '../download';
 import { frameCaption, framesInReadingOrder } from '../export/deckCapture';
 import { buildCyclePreviewStory, type PreviewCyclePreset } from '../flowAnalysis';
+import { buildFlowStory } from '../flowStories';
 import { createId, slugify } from '../utils';
 import { fileExtensionForMimeType, serializeTimeline } from '../walkthrough/timeline';
 import type { WalkthroughRecord } from '../walkthrough/walkthroughStorage';
@@ -73,6 +74,34 @@ export function startCyclePreview(preset: PreviewCyclePreset, startNodeId?: stri
   document.documentElement.requestFullscreen?.().catch(() => {
     // Fullscreen can be refused; presenting still works.
   });
+}
+
+/**
+ * Previews one flow: the given cards (e.g. a flow found by `detectFlows`, or the selection),
+ * main path first and then each branch.
+ */
+export function startFlowPreview(nodeIds: string[], name: string): void {
+  const { nodes, edges } = useGraphStore.getState();
+  const story = buildFlowStory(nodes, edges, { nodeIds, name });
+  if (story.steps.length === 0) {
+    toast.info('Nothing to preview here yet — add cards and connect them.');
+    return;
+  }
+  useGraphStore.getState().clearSelection();
+  useUiStore.getState().startPresentation(story.id, story);
+  document.documentElement.requestFullscreen?.().catch(() => {
+    // Fullscreen can be refused; presenting still works.
+  });
+}
+
+/** Previews only the selected cards and the connections between them. */
+export function startSelectionPreview(): void {
+  const { nodeIds } = useGraphStore.getState().selection;
+  if (nodeIds.length === 0) {
+    toast.info('Select the cards of the flow you want to preview first.');
+    return;
+  }
+  startFlowPreview(nodeIds, 'Selected flow');
 }
 
 export function stopPresentation(): void {

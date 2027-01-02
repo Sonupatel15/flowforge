@@ -5,7 +5,7 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
 ## Key Features
 
 - **Unlimited Browser-Saved Sheets**: Create, rename, reorder, color-code, duplicate, and delete sheets in the bottom tab bar, with built-in Version History checkpoints.
-- **Component Library & Multi-Use-Case Templates**: Searchable drag-and-drop stencils (AWS, GCP, Azure, Cloudflare, Kubernetes, Docker, PostgreSQL, MongoDB, Redis, Kafka, Vector DB, etc.) plus templates for System Design, Org & Roles, Agile Delivery, Customer Funnels, Incident Runbooks, ER Database Schemas, and Sticky Brainstorms.
+- **Component Library & Multi-Use-Case Templates**: Searchable drag-and-drop stencils (AWS, GCP, Azure, Cloudflare, Kubernetes, Docker, PostgreSQL, MongoDB, Redis, Kafka, Vector DB, etc.) plus templates for System Design, Org & Roles, Agile Delivery, Customer Funnels, Incident Runbooks, ER Database Schemas, Sticky Brainstorms, and business / people / product processes (purchase approval, support escalation, sales pipeline, hiring, employee onboarding, user journey map, OKR tree, content publishing, CI/CD release). New sheets from a template are spread out so every arrow and its label stays readable.
 - **Flexible Canvas & Typography**:
   - 13 resizable shapes (Rich I/O Card, Rectangle, Diamond, Database Cylinder, Pill, Hexagon, Circle, Auto-growing Sticky Note, Text Label, Cloud Frame, Image, Code Block, ER Table)
   - 5 writing fonts (`Sans`, `Handwritten`, `Cursive`, `Serif`, `Mono`), text sizes (`S–XL`), alignment, custom logo uploads, Excalidraw Sketch Mode, Freehand Pen/Highlighter, and a glowing Laser Pointer
@@ -17,7 +17,7 @@ FlowForge is a browser-based whiteboard for **System Design**, **org/role mappin
 - **Sharing, templates & offline**:
   - Share links with a permission (view / comment / edit) and an expiry (1, 7, 30 days or a custom date). There are no accounts, so these limits are enforced by the app, not a server: someone who edits the link can remove them.
   - "Save as template" from any sheet; "My & team templates" in the library (rename, delete, export/import `.flowforge-template.json` files to share with a team). Templates are stored in the browser, also in server mode.
-  - Installable app with offline support (service worker generated at build time); in server mode, edits made offline are kept in the browser and synced on reconnect.
+  - Installable app with offline support (service worker generated at build time); in server mode, edits made offline are kept in the browser and synced on reconnect. The top-bar _Install app_ button is hidden for now; turn it on with `APP_CONFIG.features.showInstallApp` in `packages/shared/src/appConfig.ts`.
   - Undo history panel: a list of recent changes you can click to jump back (or forward) to.
 
 ## Deploy to Cloudflare (Workers + D1)
@@ -32,7 +32,7 @@ Limits (sheets without signing in, the default plan's sheet count, rate limits, 
 
 The full guide, covering every key name, value format and dashboard location, is in [CLOUDFLARE_DEPLOYMENT.md](./CLOUDFLARE_DEPLOYMENT.md).
 
-> To import any previously backed-up `.flowforge.json` boards from your local `temp/` folder, click **Export → Import (.flowforge.json / .excalidraw / .mmd)…** in the top bar.
+> To import any previously backed-up `.flowforge.json` boards from your local `temp/` folder, click **Import → Import file…** in the top bar.
 
 ---
 
@@ -153,8 +153,8 @@ If port 4000 is in use, change `PORT` in `.env` **and** the proxy target in `app
 
 ### Layout
 
-- **Top bar** – board selector, search, 2D/3D toggle, Present, Export, theme, keyboard help, your name.
-- **Left toolbar** – add role, auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo and the undo history panel.
+- **Top bar** – board selector, search (cards, connections, comments and replies, story steps, plus features, library components, templates and other sheets), Guide, **Collaborate** (people, @attention, dot voting and the workshop timer in one place; a running vote or timer also shows as a chip), screenshot, 2D/3D toggle, Preview, Import, Export, Share, More, your name.
+- **Left toolbar** – add element (the _Connect_ tool is in this group), swimlane, draw (pen, highlighter, whole-stroke or partial eraser), comments (every comment thread on the sheet with replies and a red badge for comments that are new since you last looked; click one to jump to it), lasso select (**Shift + V**: draw any shape around cards to select them, e.g. what belongs to one lane; Shift adds to the selection), auto-layout (top-down / left-right), filters & legend, fit to view, undo/redo and the undo history panel.
 - **Canvas** – the graph.
 - **Right panel** – details of whatever is selected (collapsible). With nothing selected it shows a board overview.
 
@@ -183,7 +183,10 @@ More editing tools:
 - **Connections** – connect a role to itself (_Connect to itself (loop)_), lock a connection (right-click or the Details panel), set **Via** to the role a flow passes through, and drag the middle segment of a right-angled line to move it.
 - **Spacing handles** – select 3 or more roles in a row or column and drag the handle between two of them to change every gap at once.
 - **Radial and swimlane layouts** – right-click the canvas, the selection toolbar or the command palette.
-- **Comment here** – right-click the canvas to pin a comment to a spot.
+- **Comment here** – right-click the canvas to pin a comment to a spot. The comments button in the left toolbar lists all comment threads (open / resolved), shows or hides them on the canvas, and jumps to the one you click. **Reply** under any comment (in that list, the details panel or a canvas pin) to keep a conversation together; type **@** to mention someone. Deleting the first comment of a thread deletes its replies.
+- **Swimlanes and frames** – right-click one to select it with everything inside (or only what is inside), fit lanes to their contents or add a lane below. Dragging a lane's side handles resizes the whole stack of lanes together.
+- **Code blocks** – pick the language and the box colour on the block itself; text stays readable on light and dark colours.
+- **Route arrows around cards** (left toolbar → Canvas options, off by default): curved and straight arrows that would cross a card bend around it instead. Arrows with a hand-placed bend keep it.
 - **Scroll & zoom** setting (left toolbar → Canvas options): _Auto_, _Mouse_ (wheel zooms) or _Trackpad_ (two fingers pan, pinch zooms).
 - **Folders in the sheet tabs** collapse into a chip; the open sheet's folder always stays open.
 
@@ -208,8 +211,10 @@ Open it from **More → Architecture** or the command palette. Tabs:
 
 ### Presenting a story
 
-1. **Present → Edit stories…** – create a story and add steps. Each step points at a role or a connection and has a title and a caption. _Add current selection_ adds whatever is selected on the canvas.
-2. **Present → _story name_** (or press **P** for the first story).
+1. **Preview → Arrange preview order & stories…** – create a story and add steps. Each step points at a role or a connection and has a title and a caption. _Add current selection_ adds whatever is selected on the canvas. _Include_ limits a generated story to the whole sheet, the selected items or one flow, and _Add one story per flow_ creates a story for every separate flow on the sheet. A flow that branches is told main path first, then each branch; arrows that go back are shown as loops.
+   The **Preview** menu can also play the selected items, or each flow on the sheet, directly.
+   **Save & show on canvas** (story editor) or the route icon next to a story in the Preview menu draws the story on the sheet: numbered steps joined by a line, the main path in blue and each branch in its own colour. The path follows your edits while the story editor is open; hide it from the legend at the bottom of the canvas.
+2. **Preview → _story name_** (or press **P** for the first story).
 3. Use **→ / Space** and **←** to move between steps; **Esc** exits. You can switch between 2D and 3D while presenting.
 
 The seed board includes the **Revenue Loss Flow** story.
@@ -218,8 +223,8 @@ The seed board includes the **Revenue Loss Flow** story.
 
 - **Export → Copy view-only link** gives a link like `/board/<id>?mode=view`. People with the link can look, search, focus and present, but not edit.
 - **Export → Save sheet as JSON…** – lossless file with a live size preview, name, contents options and (in Chrome / Edge) a folder picker. Keep the sheet linked to the file and **Ctrl + S** saves back to it; the link is remembered after a reload (the browser asks for permission again on the first save). **Open local file…** does the same for an existing file.
-- **Export → Import…** or drag a `.flowforge.json`, `.excalidraw`, `.drawio`, `.mmd` (and more) file onto the canvas. The Import Preview shows size, canvas size and overlaps, and can auto-layout, fit frames and lanes, or merge into the open sheet.
-- **Export → Export Center** – PNG / SVG / JPG / WebP of the **entire diagram**, the **current screen** or the **selection**, with resolution, margin, theme (light / dark), grid and badge options. Exports never include connection dots, selection rings or other editor controls. PNG and SVG can embed the editable diagram: drop the image back onto FlowForge to re-open it. The camera button in the top bar copies or downloads a screenshot in one click.
+- **Import → Import file…** (also Open local file, Paste JSON, Mermaid, Infrastructure & API code) or drag a `.flowforge.json`, `.excalidraw`, `.drawio`, `.mmd` (and more) file onto the canvas. The Import Preview shows size, canvas size and overlaps, and can auto-layout, fit frames and lanes, or merge into the open sheet.
+- **Export → Export Center** – PNG / SVG / JPG / WebP of the **entire diagram**, the **current screen** or the **selection**, with resolution, margin, theme (light / dark), background (no dots / dots / grid) and badge options. Exports never include connection dots, selection rings or other editor controls. PNG and SVG can embed the editable diagram: drop the image back onto FlowForge to re-open it. The camera button in the top bar copies or downloads a screenshot in one click.
 - **Slides and code** – Export → _Frames as PowerPoint (.pptx)_ / _Frames as PDF deck_, a story as PowerPoint or a Mermaid / PlantUML sequence diagram (story editor), and _Structurizr DSL_ (all sheets) or _C4-PlantUML_. Image, SVG and report exports carry alt text; _Copy alt text_ is in the Export Center. Version history can export a **diff image**.
 - **Recorded walkthroughs** – More → _Recorded walkthroughs_ (or _Record walkthrough_ in the story editor and while presenting): record your voice and optionally your camera while you step through a story or move around the canvas, then play it back in the app with the canvas following along. Recordings stay in this browser (up to 30 minutes each) and can be downloaded as the media file plus a timeline `.json`.
 - **Find & replace** across the workbook saves a checkpoint on every changed sheet first; the toast offers **Restore**.
@@ -262,7 +267,7 @@ Press **?** in the app to see them all.
 
 **From the app:** click the board name in the top bar → **New board…**, type a name, press Enter. Boards can be renamed or deleted from the same menu.
 
-**From a JSON file:** export any board (Export → Export board as JSON), edit the file if you like, then **Export → Import board from JSON…**. Imported boards always get fresh ids, so you can import the same file many times.
+**From a JSON file:** export any board (Export → Export board as JSON), edit the file if you like, then **Import → Import file…**. Imported boards always get fresh ids, so you can import the same file many times.
 
 **From the API (PowerShell):**
 

@@ -9,6 +9,7 @@ import {
   type RoleNode,
 } from '@flowforge/shared';
 
+import { codeBlockColors, codeLanguageLabel } from './codeBlock';
 import { iconGlyph } from './export/iconSvg';
 import { SVG_FONT_STACKS as FONT_STACKS, webFontStyleDefs } from './export/svgFonts';
 import { computeSelfLoop, selfLoopSide } from './selfLoop';
@@ -1278,12 +1279,13 @@ function preserveIndent(line: string): string {
 }
 
 function renderCode(ctx: NodeContext): string {
-  const { node, box, color } = ctx;
+  const { node, box } = ctx;
   const { x, y, width, height } = box;
   const mono = FONT_STACKS.mono;
   const pad = 12;
   const parts: string[] = [];
-  // The code block is dark in both themes, as on the canvas.
+  // Same box colour in both themes, as on the canvas (dark unless a colour was picked).
+  const colors = codeBlockColors(node.color);
   parts.push(
     element('rect', {
       x,
@@ -1291,14 +1293,13 @@ function renderCode(ctx: NodeContext): string {
       width,
       height,
       rx: 12,
-      fill: '#020617',
-      stroke: color,
-      'stroke-opacity': ALPHA.x88,
+      fill: colors.background,
+      stroke: colors.border.slice(0, 7),
       'stroke-width': Math.max(1, node.strokeWidth ?? 1),
     }),
   );
   parts.push(
-    element('path', { d: roundedTopBandPath(box, CODE_HEADER_HEIGHT, 12), fill: '#0f172a' }),
+    element('path', { d: roundedTopBandPath(box, CODE_HEADER_HEIGHT, 12), fill: colors.header }),
   );
   parts.push(
     element('line', {
@@ -1306,15 +1307,22 @@ function renderCode(ctx: NodeContext): string {
       y1: y + CODE_HEADER_HEIGHT,
       x2: x + width,
       y2: y + CODE_HEADER_HEIGHT,
-      stroke: '#1e293b',
+      stroke: colors.divider,
     }),
   );
 
-  const lang = (node.codeLang || 'json').toUpperCase();
+  const lang = codeLanguageLabel(node.codeLang).toUpperCase();
   const langWidth = estimateTextWidth(lang, 10, mono) + 12;
   const langX = x + width - pad - langWidth;
   parts.push(
-    element('rect', { x: langX, y: y + 7, width: langWidth, height: 16, rx: 4, fill: '#1e293b' }),
+    element('rect', {
+      x: langX,
+      y: y + 7,
+      width: langWidth,
+      height: 16,
+      rx: 4,
+      fill: colors.badgeBackground,
+    }),
   );
   parts.push(
     textBlock({
@@ -1323,7 +1331,7 @@ function renderCode(ctx: NodeContext): string {
       lines: [lang],
       fontSize: 10,
       lineHeight: 16,
-      fill: '#38bdf8',
+      fill: colors.badgeText,
       fontFamily: mono,
       anchor: 'middle',
     }),
@@ -1335,7 +1343,7 @@ function renderCode(ctx: NodeContext): string {
       lines: [truncateLine(node.title, langX - 8 - (x + pad), 12)],
       fontSize: 12,
       lineHeight: CODE_HEADER_HEIGHT,
-      fill: '#f1f5f9',
+      fill: colors.title,
       weight: 600,
     }),
   );
@@ -1362,7 +1370,7 @@ function renderCode(ctx: NodeContext): string {
       lines,
       fontSize: 11,
       lineHeight,
-      fill: '#6ee7b7',
+      fill: colors.code,
       fontFamily: mono,
     }),
   );

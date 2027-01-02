@@ -80,7 +80,8 @@ function blockSizes(blocks: { units: RoleNode[] }): Map<string, NodeSize> {
 
 function applyArrangement(positions: Record<string, Position>, scoped: boolean): void {
   document.body.classList.add('flowforge-layout-animating');
-  useGraphStore.getState().moveNodes(positions);
+  // Bends drawn for the old layout would now cross other cards, so they are reset.
+  useGraphStore.getState().moveNodes(positions, { clearBends: true });
   window.setTimeout(() => {
     document.body.classList.remove('flowforge-layout-animating');
     if (!scoped) {

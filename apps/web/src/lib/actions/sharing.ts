@@ -131,6 +131,6 @@ export async function downloadAgentExampleWorkbook(): Promise<void> {
     return;
   }
   toast.success('Downloaded example workbook', {
-    description: 'Import it via Export → Import to see every supported feature.',
+    description: 'Import it via Import → Import file… to see every supported feature.',
   });
 }

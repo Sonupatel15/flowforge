@@ -1,3 +1,4 @@
+import { APP_CONFIG } from '@flowforge/shared';
 import { Download, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -7,10 +8,16 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { isLocalStorageMode } from '@/lib/api';
 import { promptInstall, useCanInstall, useOnline } from '@/lib/pwa';
 
-/** Offline badge and an "Install app" button when the browser offers installation. */
+/** Turned on or off in APP_CONFIG.features (packages/shared/src/appConfig.ts). */
+const SHOW_INSTALL_APP: boolean = APP_CONFIG.features.showInstallApp;
+
+/**
+ * Offline badge and an "Install app" button when the browser offers installation and the
+ * button is enabled in APP_CONFIG.features.showInstallApp.
+ */
 export function AppConnectivity(): React.JSX.Element | null {
   const online = useOnline();
-  const canInstall = useCanInstall();
+  const canInstall = useCanInstall() && SHOW_INSTALL_APP;
 
   if (online && !canInstall) return null;
 

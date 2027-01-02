@@ -1,13 +1,17 @@
 /** Per-sheet settings: custom types, health rules and comments. */
-import type {
-  CreateCommentInput,
-  CustomEdgeType,
-  CustomNodeType,
-  HealthRule,
+import {
+  type BoardComment,
+  type CreateCommentInput,
+  type CustomEdgeType,
+  type CustomNodeType,
+  type HealthRule,
+  withoutCommentThread,
 } from '@flowforge/shared';
 import { toast } from 'sonner';
 
+import { useCommentReadStore } from '@/store/commentReadStore';
 import { useGraphStore } from '@/store/graphStore';
+import { useUiStore } from '@/store/uiStore';
 
 import { api } from '../api';
 import { mergeTypes, syncElementsToTypes } from '../customTypes';
@@ -102,13 +106,31 @@ export async function addBoardComment(input: CreateCommentInput): Promise<boolea
   }
   try {
     const created = await api.addComment(boardId, input);
+    useCommentReadStore.getState().markOwn(created.id);
     setComments([...useGraphStore.getState().comments, created]);
-    toast.success('Comment added');
+    toast.success(input.parentId ? 'Reply added' : 'Comment added');
     return true;
   } catch (error) {
-    toast.error('Could not add comment', { description: errorMessage(error) });
+    toast.error(input.parentId ? 'Could not add reply' : 'Could not add comment', {
+      description: errorMessage(error),
+    });
     return false;
   }
+}
+
+/** Replies in the thread of `parent`, under the person's display name. */
+export async function replyToComment(parent: BoardComment, text: string): Promise<boolean> {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  return addBoardComment({
+    targetType: parent.targetType,
+    targetId: parent.targetId,
+    x: parent.x,
+    y: parent.y,
+    parentId: parent.parentId ?? parent.id,
+    author: useUiStore.getState().userName.trim() || 'Reviewer',
+    text: trimmed,
+  });
 }
 
 export async function toggleResolveComment(commentId: string, resolved: boolean): Promise<void> {
@@ -131,7 +153,7 @@ export async function deleteBoardComment(commentId: string): Promise<void> {
   }
   try {
     await api.deleteComment(boardId, commentId);
-    setComments(useGraphStore.getState().comments.filter((c) => c.id !== commentId));
+    setComments(withoutCommentThread(useGraphStore.getState().comments, commentId));
     toast.success('Comment deleted');
   } catch (error) {
     toast.error('Could not delete comment', { description: errorMessage(error) });

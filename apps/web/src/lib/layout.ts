@@ -388,8 +388,10 @@ export function computeAutoLayout(
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
     rankdir: direction,
-    nodesep: (direction === 'TB' ? 70 : 50) * spacing,
+    nodesep: (direction === 'TB' ? 70 : 60) * spacing,
     ranksep: (direction === 'TB' ? 110 : 150) * spacing,
+    // Keeps parallel arrows (and their labels) in the same gap apart instead of on top of each other.
+    edgesep: 28 * spacing,
     marginx: 20,
     marginy: 20,
   });

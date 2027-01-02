@@ -11,6 +11,7 @@ import {
   Copy,
   Lock,
   MessageSquare,
+  Palette,
   Plus,
   Sparkles,
 } from 'lucide-react';
@@ -25,14 +26,21 @@ import {
 } from 'react';
 
 import { RoleAvatar } from '@/components/details/AppearancePicker';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useHiddenVoteEmoji } from '@/hooks/useVoting';
 import {
-  fitSwimlanes,
   openLinkedBoard,
   quickAddConnectedNode,
   type QuickAddSide,
+  resizeNodeBox,
   toggleMyReaction,
 } from '@/lib/actions';
+import {
+  CODE_BLOCK_COLORS,
+  CODE_LANGUAGES,
+  codeBlockColors,
+  codeLanguageLabel,
+} from '@/lib/codeBlock';
 import { containerCostTotal, formatCost } from '@/lib/cost';
 import { describeReactors } from '@/lib/reactions';
 import { cn } from '@/lib/utils';
@@ -368,18 +376,8 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
   ): void => {
     setLiveSize(null);
     if (readOnly || locked) return;
-    // Resizing from the top or left edge also moves the node, so save the position too.
-    useGraphStore.getState().updateNode(
-      id,
-      {
-        width: Math.round(params.width),
-        height: Math.round(params.height),
-        position: { x: Math.round(params.x), y: Math.round(params.y) },
-      },
-      `resize-${id}`,
-    );
-    // Lanes grow around resized nodes; stacked lanes stay aligned after a lane is resized.
-    fitSwimlanes();
+    // Saves size and position; a swimlane stretches its whole stack, and lanes refit their nodes.
+    resizeNodeBox(id, params);
   };
 
   const resizer = (
@@ -388,7 +386,11 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       minWidth={MIN_RESIZE_WIDTH[shape] ?? 100}
       minHeight={shape === 'text' ? 36 : 56}
       lineClassName="!border-primary"
-      handleClassName="!size-2.5 !rounded-sm !border-primary !bg-background"
+      // Lanes and frames get bigger corner handles: they are dragged to stretch whole groups.
+      handleClassName={cn(
+        '!rounded-sm !border-primary !bg-background',
+        shape === 'lane' || shape === 'frame' ? '!size-3.5 !border-2' : '!size-2.5',
+      )}
       onResize={handleResize}
       onResizeEnd={handleResizeEnd}
     />
@@ -459,8 +461,10 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
       )}
       {locked && (
         <span
-          className="flowforge-lock-badge absolute -left-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground shadow-sm"
-          title="Locked (unlock in Details or right-click menu)"
+          className="flowforge-lock-badge absolute -left-2 -top-2 z-10 inline-flex size-5 items-center justify-center rounded-full border border-amber-500/60 bg-background text-amber-700 shadow-sm dark:text-amber-400"
+          title="Locked"
+          role="img"
+          aria-label="Locked"
         >
           <Lock className="size-2.5" aria-hidden />
         </span>
@@ -618,36 +622,109 @@ function RoleNodeCardComponent({ id, data, selected }: NodeProps<RoleFlowNode>):
 
   /* ---------- Code / SQL / JSON Snippet Node ---------- */
   if (shape === 'code') {
+    const codeColors = codeBlockColors(role.color);
+    const editable = !readOnly && !locked;
+    const langValue = (role.codeLang || 'json').toLowerCase();
+    const knownLang = CODE_LANGUAGES.some((language) => language.value === langValue);
     return (
       <div
         className={cn(
-          'flowforge-shape-surface group relative flex flex-col overflow-hidden rounded-xl border bg-slate-950 text-slate-100 shadow-md transition-[box-shadow,opacity] duration-200',
+          'flowforge-shape-surface group relative flex flex-col overflow-hidden rounded-xl border shadow-md transition-[box-shadow,opacity] duration-200',
           commonRing,
         )}
         style={{
           width,
           minHeight: height ?? defaultSize.defaultHeight,
-          borderColor: `${color}88`,
+          backgroundColor: codeColors.background,
+          color: codeColors.title,
+          borderColor: codeColors.border,
           opacity: opacity / 100,
         }}
-        aria-label={`Code: ${role.title}`}
+        aria-label={`Code (${codeLanguageLabel(role.codeLang)}): ${role.title}`}
       >
         {resizer}
         {badges}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900 px-3 py-1.5 text-xs">
+        <div
+          className="flex items-center justify-between gap-1.5 border-b px-3 py-1.5 text-xs"
+          style={{ backgroundColor: codeColors.header, borderColor: codeColors.divider }}
+        >
           <InlineTitle nodeId={id} title={role.title} readOnly={readOnly || locked} />
-          <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] uppercase text-sky-400">
-            {role.codeLang || 'json'}
-          </span>
+          <div className="flex shrink-0 items-center gap-1">
+            {editable ? (
+              <select
+                aria-label="Code language"
+                title="Language"
+                value={langValue}
+                onChange={(event) =>
+                  useGraphStore.getState().updateNode(id, { codeLang: event.target.value })
+                }
+                className="nodrag nopan cursor-pointer rounded px-1 py-0.5 font-mono text-[10px] font-semibold uppercase outline-none focus-visible:ring-1 focus-visible:ring-current"
+                style={{ backgroundColor: codeColors.badgeBackground, color: codeColors.badgeText }}
+              >
+                {!knownLang && <option value={langValue}>{langValue}</option>}
+                {CODE_LANGUAGES.map((language) => (
+                  <option key={language.value} value={language.value}>
+                    {language.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase"
+                style={{ backgroundColor: codeColors.badgeBackground, color: codeColors.badgeText }}
+              >
+                {codeLanguageLabel(role.codeLang)}
+              </span>
+            )}
+            {editable && (
+              <Popover>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="Box colour"
+                    title="Box colour"
+                    className="nodrag nopan flowforge-editor-only flex size-5 items-center justify-center rounded outline-none focus-visible:ring-1 focus-visible:ring-current"
+                    style={{ backgroundColor: codeColors.badgeBackground, color: codeColors.badgeText }}
+                  >
+                    <Palette className="size-3" aria-hidden />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-auto p-2">
+                  <div className="grid grid-cols-5 gap-1.5" role="group" aria-label="Box colour">
+                    {CODE_BLOCK_COLORS.map((option) => (
+                      <button
+                        key={option.hex}
+                        type="button"
+                        title={option.label}
+                        aria-label={`Box colour ${option.label}`}
+                        aria-pressed={codeColors.background.toLowerCase() === option.hex}
+                        onClick={() => useGraphStore.getState().updateNode(id, { color: option.hex })}
+                        className={cn(
+                          'size-6 rounded-md border border-black/15 transition-transform hover:scale-110 dark:border-white/20',
+                          codeColors.background.toLowerCase() === option.hex &&
+                            'ring-2 ring-primary ring-offset-1 ring-offset-background',
+                        )}
+                        style={{ backgroundColor: option.hex }}
+                      />
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            )}
+          </div>
         </div>
         {readOnly || locked ? (
-          <pre className="flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed text-emerald-300">
+          <pre
+            className="flex-1 overflow-auto p-2.5 font-mono text-[11px] leading-relaxed"
+            style={{ color: codeColors.code }}
+          >
             {role.description || role.oneLiner || '// code snippet'}
           </pre>
         ) : (
           <textarea
             aria-label="Code snippet"
-            className="nodrag nopan flex-1 resize-none bg-transparent p-2.5 font-mono text-[11px] leading-relaxed text-emerald-300 outline-none placeholder:text-slate-500"
+            className="nodrag nopan flex-1 resize-none bg-transparent p-2.5 font-mono text-[11px] leading-relaxed outline-none placeholder:opacity-60"
+            style={{ color: codeColors.code }}
             placeholder={'{\n  "event": "order.created"\n}'}
             value={role.description || role.oneLiner}
             onChange={(e) =>

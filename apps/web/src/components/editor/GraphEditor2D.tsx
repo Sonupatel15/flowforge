@@ -21,7 +21,7 @@ import {
   useReactFlow,
   type XYPosition,
 } from '@xyflow/react';
-import { Link2, X } from 'lucide-react';
+import { LassoSelect, Link2, X } from 'lucide-react';
 import {
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
@@ -72,12 +72,14 @@ import { FloatingSelectionToolbar } from './FloatingSelectionToolbar';
 import type { ConnectionFlowEdge, RoleFlowNode } from './flowTypes';
 import { FreehandCanvasOverlay } from './FreehandCanvasOverlay';
 import { LaserPointerOverlay } from './LaserPointerOverlay';
+import { LassoSelectOverlay } from './LassoSelectOverlay';
 import { LintBadgesOverlay } from './LintBadgesOverlay';
 import { NodeQuickPreview } from './NodeQuickPreview';
 import { PageGuidesOverlay } from './PageGuidesOverlay';
 import { RoleNodeCard } from './RoleNodeCard';
 import { SelectionAlignToolbar } from './SelectionAlignToolbar';
 import { SpacingHandles } from './SpacingHandles';
+import { StoryPathOverlay } from './StoryPathOverlay';
 import { SNAP_GRID, useCanvasViewCommands, useRememberedViewport } from './useCanvasViewCommands';
 import { useNodeDragHandlers } from './useNodeDragHandlers';
 import { VersionComparePanel, VersionDiffOverlay } from './VersionDiffOverlay';
@@ -195,6 +197,7 @@ export function GraphEditor2D({ readOnly, theme, sheetLocked = false }: GraphEdi
   const isPanTool = canvasTool === 'pan' || spacePan;
   const isConnectTool = !readOnly && canvasTool === 'connect';
   const isLaserTool = canvasTool === 'laser';
+  const isLassoTool = canvasTool === 'lasso';
   const isDrawingTool = !readOnly && isDrawingCanvasTool(canvasTool);
   const connectSourceNode = connectSourceId
     ? visibleNodes.find((node) => node.id === connectSourceId)
@@ -682,6 +685,8 @@ export function GraphEditor2D({ readOnly, theme, sheetLocked = false }: GraphEdi
               suspended={spacePan}
               exporting={exportingStrokes}
             />
+            <LassoSelectOverlay suspended={spacePan} />
+            <StoryPathOverlay />
             <AlignmentGuides guides={alignGuides} />
             <SpacingHandles readOnly={readOnly} />
             <PageGuidesOverlay />
@@ -713,6 +718,25 @@ export function GraphEditor2D({ readOnly, theme, sheetLocked = false }: GraphEdi
           </>
         )}
       </ReactFlow>
+
+      {isLassoTool && !isPresenting && (
+        <div
+          role="status"
+          className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-primary/40 bg-card/95 px-4 py-1.5 text-xs font-medium text-card-foreground shadow-md backdrop-blur"
+        >
+          <LassoSelect className="size-3.5 text-primary" aria-hidden="true" />
+          <span>Lasso — draw around the items to select them (Shift adds to the selection)</span>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="size-5 rounded-full"
+            aria-label="Exit lasso selection"
+            onClick={() => useUiStore.getState().setCanvasTool('select')}
+          >
+            <X className="size-3.5" />
+          </Button>
+        </div>
+      )}
 
       {isConnectTool && !isPresenting && (
         <div

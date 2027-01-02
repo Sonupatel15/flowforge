@@ -104,6 +104,8 @@ export interface GraphState {
   setFreehandStrokes: (strokes: FreehandStroke[]) => void;
   addStroke: (stroke: FreehandStroke) => void;
   removeStroke: (strokeId: string) => void;
+  /** Replaces one stroke with what is left of it after partial erasing (no pieces = removed). */
+  splitStroke: (strokeId: string, pieces: FreehandStroke[]) => void;
   clearStrokes: () => void;
   setVersions: (versions: BoardVersion[]) => void;
   setCustomTypes: (types: { nodeTypes?: CustomNodeType[]; edgeTypes?: CustomEdgeType[] }) => void;
@@ -124,7 +126,11 @@ export interface GraphState {
    * a patch that changes nothing but `locked`.
    */
   bulkUpdateEdges: (edgeIds: string[], patch: UpdateEdgeInput) => void;
-  moveNodes: (positions: Record<string, Position>) => void;
+  /**
+   * Moves nodes as one undo step. With `clearBends`, unlocked connections whose two ends both
+   * moved drop their hand-placed bend point / waypoints (they no longer fit the new layout).
+   */
+  moveNodes: (positions: Record<string, Position>, options?: { clearBends?: boolean }) => void;
   nudgeSelection: (dx: number, dy: number) => void;
   groupSelection: () => string | null;
   ungroupSelection: () => void;
@@ -384,6 +390,20 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     }));
   },
 
+  splitStroke: (strokeId, pieces) => {
+    const index = get().freehandStrokes.findIndex((s) => s.id === strokeId);
+    if (index < 0) {
+      return;
+    }
+    // Shares the eraser's history key: one drag is one undo step.
+    recordHistory(set, get, 'erase-strokes');
+    set((state) => {
+      const next = [...state.freehandStrokes];
+      next.splice(index, 1, ...pieces);
+      return { freehandStrokes: next };
+    });
+  },
+
   clearStrokes: () => {
     if (get().freehandStrokes.length === 0) {
       return;
@@ -639,7 +659,7 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
     });
   },
 
-  moveNodes: (positions) => {
+  moveNodes: (positions, options) => {
     const movedIds = Object.keys(positions);
     const hasRealMove = get().nodes.some((node) => {
       const next = positions[node.id];
@@ -649,11 +669,22 @@ export const graphStoreCreator: StateCreator<GraphState> = (set, get) => ({
       return;
     }
     recordHistory(set, get);
+    const moved = (id: string) => positions[id] !== undefined;
     set((state) => ({
       nodes: state.nodes.map((node) => {
         const next = positions[node.id];
         return next ? { ...node, position: next, updatedAt: nowIso() } : node;
       }),
+      edges: options?.clearBends
+        ? state.edges.map((edge) =>
+            !edge.locked &&
+            moved(edge.source) &&
+            moved(edge.target) &&
+            (edge.controlPoint || (edge.waypoints && edge.waypoints.length > 0))
+              ? { ...edge, controlPoint: null, waypoints: null, updatedAt: nowIso() }
+              : edge,
+          )
+        : state.edges,
     }));
   },
 

@@ -505,7 +505,7 @@ export function GuideDialog({ readOnly = false }: GuideDialogProps): React.JSX.E
                   </li>
                   <li>
                     Or save it as <code>my-diagram.flowforge-workbook.json</code> and use{' '}
-                    <strong>Export → Import (.flowforge.json / …)</strong>. Every sheet is added as
+                    <strong>Import → Import file…</strong>. Every sheet is added as
                     a new tab, and an import report lists any connection dropped because it pointed
                     at a missing node.
                   </li>

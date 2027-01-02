@@ -1,5 +1,7 @@
 import type { Position } from '@flowforge/shared';
 
+import type { CanvasBackground } from '@/store/uiStore';
+
 import type { NodeSize } from './layout';
 
 export interface CameraViewport {
@@ -13,6 +15,14 @@ export type CaptureScope = 'diagram' | 'viewport' | 'selection';
 export type ImageFormat = 'png' | 'svg' | 'jpeg' | 'webp';
 /** Theme the image is rendered in; `current` follows the app. */
 export type ExportTheme = 'current' | 'light' | 'dark';
+/** Pattern behind the diagram in an image: none, the dot grid, or grid lines. */
+export type ExportBackground = 'plain' | 'dots' | 'grid';
+export const EXPORT_BACKGROUNDS: readonly ExportBackground[] = ['plain', 'dots', 'grid'];
+export const EXPORT_BACKGROUND_LABELS: Record<ExportBackground, string> = {
+  plain: 'No dots',
+  dots: 'Dots',
+  grid: 'Grid',
+};
 
 export interface PngExportOptions {
   scale?: number;
@@ -21,8 +31,10 @@ export interface PngExportOptions {
   scope?: CaptureScope;
   /** Margin around the diagram / selection, in canvas pixels. Default 48. */
   padding?: number;
-  /** Include the dot / line grid. Default false (clean publication image). */
+  /** Include the canvas's own dot / line grid. Default false. Ignored when `background` is set. */
   showGrid?: boolean;
+  /** Pattern behind the diagram, independent of the canvas setting. Default: see `showGrid`. */
+  background?: ExportBackground;
   /** Include reviewer-comment and health-warning badges. Default false. */
   showBadges?: boolean;
   theme?: ExportTheme;
@@ -70,6 +82,8 @@ export interface ViewCommands {
   zoomBy?: (factor: number) => void;
   /** Flow coordinates of the last pointer position over the canvas, if known. */
   getPointerPosition?: () => Position | null;
+  /** Pans (keeping the zoom, at least 100%) so this canvas point is in the middle of the view. */
+  centerOn?: (position: Position) => void;
   /** `null` when the view cannot export SVG (3D). */
   exportSvg: ((options?: PngExportOptions) => Promise<void>) | null;
 }
@@ -96,4 +110,17 @@ export function registerViewCommands(commands: ViewCommands): () => void {
 
 export function getViewCommands(): ViewCommands {
   return activeCommands;
+}
+
+/**
+ * Which pattern an export shows: the explicit choice, or (older callers) the canvas's own grid
+ * when `showGrid` is on.
+ */
+export function resolveExportBackground(
+  opts: Pick<PngExportOptions, 'background' | 'showGrid'> | undefined,
+  canvasBackground: CanvasBackground,
+): ExportBackground {
+  if (opts?.background) return opts.background;
+  if (!opts?.showGrid || canvasBackground === 'none') return 'plain';
+  return canvasBackground === 'lines' ? 'grid' : 'dots';
 }

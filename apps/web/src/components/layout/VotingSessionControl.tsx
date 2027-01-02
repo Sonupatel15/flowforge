@@ -94,8 +94,117 @@ function StartVoteForm({ readOnly }: { readOnly: boolean }): React.JSX.Element {
   );
 }
 
-/** Facilitates a dot-vote on the sheet: start, countdown, your remaining votes, and results. */
-export function VotingSessionControl({ readOnly }: { readOnly: boolean }): React.JSX.Element {
+/** Vote controls: start form, live countdown and your votes left, or the results. */
+export function VotingSessionPanel({ readOnly }: { readOnly: boolean }): React.JSX.Element {
+  const { session, status } = useVotingState();
+  const nodes = useGraphStore((state) => state.nodes);
+  const userName = useUiStore((state) => state.userName.trim());
+  const nowMs = useNow(status === 'active');
+
+  const secondsLeft =
+    session && status === 'active' ? remainingVotingSeconds(session, nowMs) : null;
+  const used = session ? votesCastBy(nodes, session.emoji, userName) : 0;
+  const remaining = session ? Math.max(0, session.votesPerPerson - used) : 0;
+  const results = session && status === 'ended' ? tallyVotes(nodes, session.emoji) : [];
+
+  return (
+    <div className="space-y-3">
+      {status === 'none' && <StartVoteForm readOnly={readOnly} />}
+
+      {status === 'active' && session && (
+        <div className="space-y-3">
+          <div className="text-center">
+            <div className="font-mono text-2xl font-bold tabular-nums">
+              {secondsLeft === null ? 'No timer' : formatCountdown(secondsLeft)}
+            </div>
+            <p className="text-[11px] text-muted-foreground">
+              Started by {session.startedBy || 'someone'} · {session.votesPerPerson} votes each
+            </p>
+          </div>
+          {readOnly && (
+            <p className="text-xs text-muted-foreground">View-only links cannot vote.</p>
+          )}
+          {!readOnly && userName && (
+            <div className="rounded-lg border bg-muted/40 p-2 text-center text-xs">
+              You have <strong>{remaining}</strong> of {session.votesPerPerson} votes left.
+              <br />
+              Use {session.emoji} + on cards to vote.
+            </div>
+          )}
+          {!readOnly && !userName && (
+            <div className="rounded-lg border bg-muted/40 p-2 text-center text-xs">
+              Set your name (top-right) to vote.
+            </div>
+          )}
+          {!readOnly && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full gap-1.5"
+              onClick={() => void endVotingSession()}
+            >
+              <Square className="size-3.5" /> End vote now
+            </Button>
+          )}
+        </div>
+      )}
+
+      {status === 'ended' && session && (
+        <div className="space-y-2">
+          <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <Trophy className="size-3.5 text-amber-500" /> Results
+          </h3>
+          {results.length === 0 ? (
+            <p className="text-xs text-muted-foreground">No votes were cast.</p>
+          ) : (
+            <ol className="max-h-64 space-y-1 overflow-y-auto">
+              {results.map((result) => (
+                <li key={result.nodeId}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      useGraphStore.getState().selectNode(result.nodeId);
+                      getViewCommands().focusNodes([result.nodeId]);
+                    }}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent',
+                      result.rank <= 3 && 'font-semibold',
+                    )}
+                  >
+                    <span className="w-6 shrink-0 text-muted-foreground">#{result.rank}</span>
+                    <span className="min-w-0 flex-1 truncate">{result.title}</span>
+                    <span className="shrink-0 tabular-nums">{result.votes}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {!readOnly && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="w-full text-xs"
+              onClick={() => void clearVotingSession()}
+              title="Removes the votes and highlights so you can start a new vote"
+            >
+              Clear results
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Dot-vote chip for the top bar: shown while a vote runs (countdown / votes left) or has results.
+ * A vote is started from the Collaborate menu. Stays mounted so the end is always announced.
+ */
+export function VotingSessionControl({
+  readOnly,
+}: {
+  readOnly: boolean;
+}): React.JSX.Element | null {
   const { session, status } = useVotingState();
   const nodes = useGraphStore((state) => state.nodes);
   const userName = useUiStore((state) => state.userName.trim());
@@ -113,17 +222,18 @@ export function VotingSessionControl({ readOnly }: { readOnly: boolean }): React
     previousStatus.current = status;
   }, [status]);
 
+  if (status === 'none') {
+    return null;
+  }
+
   const secondsLeft =
     session && status === 'active' ? remainingVotingSeconds(session, nowMs) : null;
   const used = session ? votesCastBy(nodes, session.emoji, userName) : 0;
   const remaining = session ? Math.max(0, session.votesPerPerson - used) : 0;
-  const results = session && status === 'ended' ? tallyVotes(nodes, session.emoji) : [];
 
-  let triggerLabel = 'Vote';
+  let triggerLabel = 'Results';
   if (status === 'active') {
     triggerLabel = secondsLeft === null ? `${remaining} left` : formatCountdown(secondsLeft);
-  } else if (status === 'ended') {
-    triggerLabel = 'Results';
   }
 
   return (
@@ -140,102 +250,19 @@ export function VotingSessionControl({ readOnly }: { readOnly: boolean }): React
               'shrink-0 gap-1.5 px-2 font-mono text-xs',
               secondsLeft !== null && secondsLeft <= 30 && 'text-destructive',
             )}
-            aria-label="Dot voting"
+            aria-label={`Dot voting: ${triggerLabel}`}
           >
             {status === 'ended' ? (
               <Trophy className="size-3.5 text-amber-500" />
             ) : (
               <Vote className="size-3.5" />
             )}
-            {/* Icon only until a vote is running, to keep the bar short. */}
-            {status !== 'none' && <span className="hidden md:inline">{triggerLabel}</span>}
+            <span className="hidden md:inline">{triggerLabel}</span>
           </Button>
         </PopoverTrigger>
       </Tooltip>
-      <PopoverContent align="end" className="w-72 space-y-3 p-3.5">
-        {status === 'none' && <StartVoteForm readOnly={readOnly} />}
-
-        {status === 'active' && session && (
-          <div className="space-y-3">
-            <div className="text-center">
-              <div className="font-mono text-2xl font-bold tabular-nums">
-                {secondsLeft === null ? 'No timer' : formatCountdown(secondsLeft)}
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                Started by {session.startedBy || 'someone'} · {session.votesPerPerson} votes each
-              </p>
-            </div>
-            {readOnly && (
-              <p className="text-xs text-muted-foreground">View-only links cannot vote.</p>
-            )}
-            {!readOnly && userName && (
-              <div className="rounded-lg border bg-muted/40 p-2 text-center text-xs">
-                You have <strong>{remaining}</strong> of {session.votesPerPerson} votes left.
-                <br />
-                Use {session.emoji} + on cards to vote.
-              </div>
-            )}
-            {!readOnly && !userName && (
-              <div className="rounded-lg border bg-muted/40 p-2 text-center text-xs">
-                Set your name (top-right) to vote.
-              </div>
-            )}
-            {!readOnly && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="w-full gap-1.5"
-                onClick={() => void endVotingSession()}
-              >
-                <Square className="size-3.5" /> End vote now
-              </Button>
-            )}
-          </div>
-        )}
-
-        {status === 'ended' && session && (
-          <div className="space-y-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              <Trophy className="size-3.5 text-amber-500" /> Results
-            </h3>
-            {results.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No votes were cast.</p>
-            ) : (
-              <ol className="max-h-64 space-y-1 overflow-y-auto">
-                {results.map((result) => (
-                  <li key={result.nodeId}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        useGraphStore.getState().selectNode(result.nodeId);
-                        getViewCommands().focusNodes([result.nodeId]);
-                      }}
-                      className={cn(
-                        'flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs hover:bg-accent',
-                        result.rank <= 3 && 'font-semibold',
-                      )}
-                    >
-                      <span className="w-6 shrink-0 text-muted-foreground">#{result.rank}</span>
-                      <span className="min-w-0 flex-1 truncate">{result.title}</span>
-                      <span className="shrink-0 tabular-nums">{result.votes}</span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
-            )}
-            {!readOnly && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="w-full text-xs"
-                onClick={() => void clearVotingSession()}
-                title="Removes the votes and highlights so you can start a new vote"
-              >
-                Clear results
-              </Button>
-            )}
-          </div>
-        )}
+      <PopoverContent align="end" className="w-72 p-3.5">
+        <VotingSessionPanel readOnly={readOnly} />
       </PopoverContent>
     </Popover>
   );

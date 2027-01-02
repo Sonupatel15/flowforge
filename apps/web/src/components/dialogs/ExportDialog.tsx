@@ -65,6 +65,8 @@ import { buildMermaidExport } from '@/lib/mermaidInterop';
 import { cn } from '@/lib/utils';
 import {
   type CaptureScope,
+  EXPORT_BACKGROUND_LABELS,
+  EXPORT_BACKGROUNDS,
   type ExportTheme,
   getViewCommands,
   type ImageFormat,
@@ -110,10 +112,30 @@ function Segmented<T extends string | number>({
   options,
   onChange,
 }: SegmentedProps<T>): React.JSX.Element {
+  const enabled = options.filter((option) => !option.disabled);
+  const selectedEnabled = enabled.some((option) => option.value === value);
+
+  /** Radio-group keys: arrows move to (and choose) the previous / next option. */
+  function handleKeyDown(event: React.KeyboardEvent<HTMLDivElement>): void {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step || enabled.length === 0) return;
+    event.preventDefault();
+    const current = enabled.findIndex((option) => option.value === value);
+    const next = enabled[(current + step + enabled.length) % enabled.length];
+    onChange(next.value);
+    const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+    buttons[options.indexOf(next)]?.focus();
+  }
+
   return (
     <div className="flex items-center justify-between gap-2">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <div className="flex items-center gap-0.5 rounded-md bg-muted p-0.5" role="radiogroup" aria-label={label}>
+      <div
+        className="flex items-center gap-0.5 rounded-md bg-muted p-0.5"
+        role="radiogroup"
+        aria-label={label}
+        onKeyDown={handleKeyDown}
+      >
         {options.map((option) => (
           <button
             key={String(option.value)}
@@ -121,9 +143,11 @@ function Segmented<T extends string | number>({
             role="radio"
             aria-checked={value === option.value}
             disabled={option.disabled}
+            // One tab stop for the group: the chosen option (or the first one if none is).
+            tabIndex={value === option.value || (!selectedEnabled && option === enabled[0]) ? 0 : -1}
             onClick={() => onChange(option.value)}
             className={cn(
-              'rounded px-2 py-0.5 text-xs font-semibold transition-colors disabled:opacity-40',
+              'rounded px-2 py-0.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40',
               value === option.value
                 ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground',
@@ -313,6 +337,16 @@ export function ExportDialog(): React.JSX.Element {
               options={THEMES.map((item) => ({ ...item, disabled: !is2d }))}
               onChange={(value) => updatePrefs({ theme: value })}
             />
+            <Segmented
+              label="Background"
+              value={prefs.background}
+              options={EXPORT_BACKGROUNDS.map((value) => ({
+                value,
+                label: EXPORT_BACKGROUND_LABELS[value],
+                disabled: !is2d,
+              }))}
+              onChange={(value) => updatePrefs({ background: value })}
+            />
             <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 pt-1 sm:grid-cols-2">
               <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                 <span>Transparent background</span>
@@ -321,10 +355,6 @@ export function ExportDialog(): React.JSX.Element {
                   disabled={!canTransparent}
                   onCheckedChange={(checked) => updatePrefs({ transparent: checked })}
                 />
-              </label>
-              <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
-                <span>Show grid</span>
-                <Switch checked={prefs.showGrid} onCheckedChange={(checked) => updatePrefs({ showGrid: checked })} />
               </label>
               <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
                 <span>Comment &amp; warning badges</span>

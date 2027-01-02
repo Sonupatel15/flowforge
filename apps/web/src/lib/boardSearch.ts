@@ -75,6 +75,12 @@ function nodeFields(node: RoleNode): Field[] {
     { label: 'Inputs', text: node.inputs.join(', '), weight: 2 },
     { label: 'Outputs', text: node.outputs.join(', '), weight: 2 },
     { label: 'Value', text: node.outcome, weight: 1 },
+    {
+      label: 'Columns',
+      text: (node.tableColumns ?? []).map((column) => column.name).join(', '),
+      weight: 1,
+    },
+    { label: 'Language', text: node.shape === 'code' ? (node.codeLang ?? 'json') : '', weight: 1 },
   ];
 }
 

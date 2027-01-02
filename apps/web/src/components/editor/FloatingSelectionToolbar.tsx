@@ -10,18 +10,16 @@ import {
 import {
   ArrowDownWideNarrow,
   ArrowRightLeft,
-  Camera,
   Copy,
   Grid2x2Check,
   Group,
   ListX,
-  Lock,
   Orbit,
+  PanelRightClose,
   PanelRightOpen,
   RectangleHorizontal,
   Trash2,
   Ungroup,
-  Unlock,
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -29,7 +27,6 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { colorName, handleToolbarKeyDown } from '@/lib/a11y';
 import {
   clearNodeReactions,
-  copyCanvasPngToClipboard,
   deleteSelection,
   duplicateSelection,
   runAutoLayout,
@@ -64,6 +61,7 @@ export function FloatingSelectionToolbar({
   const selection = useGraphStore((state) => state.selection);
   const nodes = useGraphStore((state) => state.nodes);
   const myReactions = useUiStore((state) => state.myReactions);
+  const detailsOpen = useUiStore((state) => state.detailsOpen);
 
   if (readOnly || selection.nodeIds.length === 0) {
     return null;
@@ -73,7 +71,6 @@ export function FloatingSelectionToolbar({
   if (selectedNodes.length === 0) return null;
 
   const first = selectedNodes[0];
-  const anyLocked = selectedNodes.some((n) => n.locked);
   // Locked items keep their style; quick-style changes apply to the unlocked ones only.
   const editableIds = selectedNodes.filter((n) => !n.locked).map((n) => n.id);
   const allLocked = editableIds.length === 0;
@@ -170,15 +167,19 @@ export function FloatingSelectionToolbar({
 
       <div className="h-4 w-px bg-border" aria-hidden />
 
-      <Tooltip content="Open Details & Writing Sidebar" description="Edit text, typography, logo, inputs/outputs, and capacity badges.">
+      <Tooltip
+        content={detailsOpen ? 'Close Details & Writing Sidebar' : 'Open Details & Writing Sidebar'}
+        description="Edit text, typography, logo, inputs/outputs, and capacity badges."
+      >
         <Button
-          variant="ghost"
+          variant={detailsOpen ? 'secondary' : 'ghost'}
           size="icon-sm"
           className="size-7 text-primary"
-          onClick={() => useUiStore.getState().setDetailsOpen(true)}
-          aria-label="Open details sidebar"
+          onClick={() => useUiStore.getState().setDetailsOpen(!detailsOpen)}
+          aria-label={detailsOpen ? 'Close details sidebar' : 'Open details sidebar'}
+          aria-pressed={detailsOpen}
         >
-          <PanelRightOpen className="size-3.5" />
+          {detailsOpen ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
         </Button>
       </Tooltip>
 
@@ -303,32 +304,6 @@ export function FloatingSelectionToolbar({
           <div className="h-4 w-px bg-border" aria-hidden />
         </>
       )}
-
-      <Tooltip content={anyLocked ? 'Unlock' : 'Lock (no moving or editing)'}>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="size-7"
-          onClick={() => useGraphStore.getState().toggleLockNodes(selection.nodeIds)}
-          aria-label={anyLocked ? 'Unlock' : 'Lock'}
-        >
-          {anyLocked ? <Unlock className="size-3.5" /> : <Lock className="size-3.5" />}
-        </Button>
-      </Tooltip>
-
-      <Tooltip content="Copy selection as PNG to clipboard">
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="size-7"
-          onClick={() =>
-            void copyCanvasPngToClipboard({ scope: 'selection', nodeIds: selection.nodeIds })
-          }
-          aria-label="Copy as PNG"
-        >
-          <Camera className="size-3.5" />
-        </Button>
-      </Tooltip>
 
       <Tooltip content="Duplicate (Ctrl+D)">
         <Button

@@ -27,7 +27,7 @@ import { STENCIL_GROUPS, SYSTEM_DESIGN_STENCILS } from './systemDesignLibrary';
 /**
  * Builds the "AI Agent Instructions" document offered in the Platform Guide. Users hand it
  * to any AI agent, which then produces a .flowforge-workbook.json / .flowforge.json file that
- * imports through Export → Import. Every enum, catalog, and limit below is read from the same
+ * imports through the Import menu. Every enum, catalog, and limit below is read from the same
  * constants the app validates against, so the document stays in sync with the importer.
  */
 
@@ -1385,7 +1385,7 @@ export function buildAgentInstructionsMarkdown(): string {
     '- Reply with exactly one ```json code block containing the file. Nothing else.',
     '- Suggested file name: `<topic>.flowforge-workbook.json` (one sheet: `<topic>.flowforge.json`). Lower-case words joined by hyphens, no spaces.',
     '- Keep files small: do not embed `data:` images unless asked (a few logos are fine). A typical 50-node sheet is 30–80 KB; files over ~5 MB import slowly.',
-    '- The person can drag the file onto the canvas, use Export → Import, or paste your reply into “Paste JSON / AI agent reply”.',
+    '- The person can drag the file onto the canvas, use Import → Import file…, or paste your reply into “Paste JSON / AI agent reply”.',
     '- If the request is ambiguous, make reasonable assumptions and record them in a `sticky` note titled "Assumptions" on the first sheet instead of asking questions.',
     '',
     '## 17. Prompt template for the person',

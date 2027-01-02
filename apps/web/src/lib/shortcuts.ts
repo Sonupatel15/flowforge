@@ -15,6 +15,7 @@ export const SHORTCUTS: ShortcutDescription[] = [
   { keys: [`${modKeyLabel}`, 'Shift', 'L'], description: 'Lock / unlock the whole sheet', group: 'General' },
   { keys: ['Esc'], description: 'Exit the current tool, then clear selection and focus', group: 'General' },
   { keys: ['V'], description: 'Select & freeform move tool', group: 'Editing' },
+  { keys: ['Shift', 'V'], description: 'Lasso select: draw any shape around items', group: 'Editing' },
   { keys: ['H'], description: 'Hand / Pan canvas tool', group: 'View' },
   { keys: ['C'], description: 'Connect roles (click source then target)', group: 'Editing' },
   { keys: ['N'], description: 'Add a role', group: 'Editing' },

@@ -161,6 +161,40 @@ export function fitLanes(
   return { sizes, positions };
 }
 
+export interface LaneBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * When one lane of a stack is resized to `box`, the other lanes in that stack take the same left
+ * edge and width, so the whole stack stretches (or shrinks) together. `nodes` is the state before
+ * the resize. Returns the new position and width of every other lane in the stack.
+ */
+export function stackResizeFor(
+  nodes: RoleNode[],
+  laneId: string,
+  box: LaneBox,
+  sizeOf: SizeOf = defaultSizeOf,
+): Record<string, { position: Position; width: number }> {
+  const stack = laneStacks(nodes, sizeOf).find((candidate) =>
+    candidate.some((lane) => lane.id === laneId),
+  );
+  const result: Record<string, { position: Position; width: number }> = {};
+  if (!stack) return result;
+  const x = Math.round(box.x);
+  const width = Math.round(box.width);
+  for (const lane of stack) {
+    if (lane.id === laneId || lane.locked) continue;
+    if (lane.position.x !== x || sizeOf(lane).width !== width) {
+      result[lane.id] = { position: { x, y: lane.position.y }, width };
+    }
+  }
+  return result;
+}
+
 /** Position and width for a new lane: appended below the last stack, or `fallback` if none. */
 export function nextLanePlacement(
   nodes: RoleNode[],

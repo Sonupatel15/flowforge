@@ -15,7 +15,7 @@ import type {
   UpdateEdgeInput,
   UpdateNodeInput,
 } from '@flowforge/shared';
-import { DEFAULT_NODE_ICON } from '@flowforge/shared';
+import { buildBoardComment, DEFAULT_NODE_ICON, withoutCommentThread } from '@flowforge/shared';
 
 import type { SqlDatabase, SqlStatement, SqlValue } from './db/types.js';
 import { HttpError, notFound } from './errors.js';
@@ -747,15 +747,12 @@ export class BoardRepository {
 
   async addComment(boardId: string, input: CreateCommentInput, actor: string): Promise<BoardComment> {
     const current = await this.readComments(boardId);
-    const comment: BoardComment = {
+    // Keeps the canvas spot and reply thread too (see buildBoardComment).
+    const comment = buildBoardComment(current, input, {
       id: randomUUID(),
-      targetType: input.targetType ?? 'board',
-      targetId: input.targetId ?? null,
       author: input.author.trim() || actor || 'Reviewer',
-      text: input.text.trim(),
-      resolved: false,
       createdAt: nowIso(),
-    };
+    });
     await this.writeComments(boardId, [...current, comment]);
     return comment;
   }
@@ -780,7 +777,11 @@ export class BoardRepository {
 
   async deleteComment(boardId: string, commentId: string): Promise<void> {
     const current = await this.readComments(boardId);
-    const nextComments = current.filter((c) => c.id !== commentId);
+    if (!current.some((c) => c.id === commentId)) {
+      throw notFound('Comment', commentId);
+    }
+    // Deleting the first comment of a thread deletes its replies too.
+    const nextComments = withoutCommentThread(current, commentId);
     if (nextComments.length === current.length) {
       throw notFound('Comment', commentId);
     }

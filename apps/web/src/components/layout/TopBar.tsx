@@ -21,7 +21,6 @@ import {
   ImageDown,
   Layers,
   LayoutTemplate,
-  Link,
   ListOrdered,
   Lock,
   Monitor,
@@ -32,6 +31,7 @@ import {
   Presentation,
   Printer,
   Replace,
+  Route,
   Save,
   Share2,
   SlidersHorizontal,
@@ -89,24 +89,31 @@ import {
   renameStory,
   saveToLinkedFile,
   startCyclePreview,
+  startFlowPreview,
   startPresentation,
+  startSelectionPreview,
   toggleSheetLock,
 } from '@/lib/actions';
 import { canOpenLocalFiles, useLinkedFileStore } from '@/lib/fileAccess';
 import { PREVIEW_CYCLE_META, type PreviewCyclePreset } from '@/lib/flowAnalysis';
+import { detectFlows, type FlowGroup } from '@/lib/flowStories';
 import { useSessionStore } from '@/lib/session';
 import { exportStory, startStoryRecording } from '@/lib/storyTools';
 import { cn, modKeyLabel } from '@/lib/utils';
-import type { CaptureScope } from '@/lib/viewCommands';
+import {
+  type CaptureScope,
+  EXPORT_BACKGROUND_LABELS,
+  EXPORT_BACKGROUNDS,
+  type ExportBackground,
+} from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { usePlatformUiStore } from '@/store/platformUiStore';
 import { type ThemePreference, useUiStore } from '@/store/uiStore';
 
 import { AccountMenu } from './AccountMenu';
 import { AppConnectivity } from './AppConnectivity';
-import { AttentionInbox } from './AttentionInbox';
 import { BoardMenu } from './BoardMenu';
-import { PresenceAvatars } from './PresenceAvatars';
+import { CollaborateMenu } from './CollaborateMenu';
 import { SearchBox } from './SearchBox';
 import { VotingSessionControl } from './VotingSessionControl';
 import { WorkshopTimer } from './WorkshopTimer';
@@ -130,7 +137,7 @@ const THEME_OPTIONS: Array<{ value: ThemePreference; label: string; icon: typeof
 ];
 
 /**
- * Less frequent tools in one menu, so the bar never needs scrolling: guide, command palette,
+ * Less frequent tools in one menu, so the bar never needs scrolling: command palette,
  * I/O analysis, theme and keyboard shortcuts.
  */
 function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Element {
@@ -140,7 +147,7 @@ function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Elemen
   return (
     <>
       <DropdownMenu>
-        <Tooltip content="More" description="Guide, command palette, I/O analysis, theme and shortcuts.">
+        <Tooltip content="More" description="Command palette, find & replace, panels, theme and shortcuts.">
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="size-8 shrink-0" aria-label="More tools">
               <MoreHorizontal className="size-4" />
@@ -148,9 +155,6 @@ function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Elemen
           </DropdownMenuTrigger>
         </Tooltip>
         <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuItem onSelect={() => useUiStore.getState().setGuideOpen(true)}>
-            <BookOpen className="text-primary" /> Platform Guide &amp; instructions
-          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => useUiStore.getState().setCommandPaletteOpen(true)}>
             <Command /> Command palette
             <DropdownMenuShortcut>Ctrl+K</DropdownMenuShortcut>
@@ -210,33 +214,23 @@ function MoreMenu({ showNameItem }: { showNameItem: boolean }): React.JSX.Elemen
   );
 }
 
-/** Lock / unlock the whole sheet; while locked a pill says so and offers Unlock. */
+/** Lock indicator for the whole sheet: a closed lock while locked, an open one otherwise. */
 function SheetLockControl(): React.JSX.Element {
   const boardLocked = useGraphStore((state) => state.boardLocked);
-  if (boardLocked) {
-    return (
-      <Tooltip content="This sheet is locked" description={`Editing is off for everyone. Unlock with ${modKeyLabel}+Shift+L.`}>
-        <button
-          type="button"
-          onClick={() => void toggleSheetLock()}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-500/20 dark:text-amber-200"
-        >
-          <Lock className="size-3" aria-hidden /> Locked
-          <span className="font-normal underline">Unlock</span>
-        </button>
-      </Tooltip>
-    );
-  }
   return (
-    <Tooltip content="Lock sheet" description={`Stop accidental edits on this sheet (${modKeyLabel}+Shift+L).`}>
+    <Tooltip content={boardLocked ? 'Sheet locked' : 'Sheet unlocked'} description={`${modKeyLabel}+Shift+L`}>
       <Button
-        variant="ghost"
+        variant={boardLocked ? 'secondary' : 'ghost'}
         size="icon-sm"
-        className="size-8 shrink-0"
+        className={cn(
+          'size-8 shrink-0',
+          boardLocked && 'bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300',
+        )}
         aria-label="Lock sheet"
+        aria-pressed={boardLocked}
         onClick={() => void toggleSheetLock()}
       >
-        <Unlock className="size-4" />
+        {boardLocked ? <Lock className="size-4" /> : <Unlock className="size-4" />}
       </Button>
     </Tooltip>
   );
@@ -269,16 +263,38 @@ function LinkedFileIndicator(): React.JSX.Element | null {
   );
 }
 
+/** Tiny preview of an image background pattern. */
+function BackgroundSwatch({ pattern }: { pattern: ExportBackground }): React.JSX.Element {
+  let backgroundImage: string | undefined;
+  if (pattern === 'dots') {
+    backgroundImage = 'radial-gradient(currentColor 0.8px, transparent 0.8px)';
+  } else if (pattern === 'grid') {
+    backgroundImage =
+      'linear-gradient(currentColor 0.5px, transparent 0.5px), linear-gradient(90deg, currentColor 0.5px, transparent 0.5px)';
+  }
+  return (
+    <span
+      aria-hidden
+      className="size-3 shrink-0 rounded-sm border border-current/40 opacity-70"
+      style={{ backgroundImage, backgroundSize: '4px 4px' }}
+    />
+  );
+}
+
 const SCREENSHOT_SCOPES: Array<{ scope: CaptureScope; label: string }> = [
   { scope: 'viewport', label: 'Current screen' },
   { scope: 'diagram', label: 'Entire diagram' },
   { scope: 'selection', label: 'Selection only' },
 ];
 
-/** One-click screenshots: copy or download the visible area, the whole diagram or the selection. */
+/**
+ * One-click screenshots: copy or download the visible area, the whole diagram or the selection,
+ * with or without the dot / grid pattern behind it (remembered with the export settings).
+ */
 function ScreenshotMenu(): React.JSX.Element {
   const viewMode = useUiStore((state) => state.viewMode);
   const selectionCount = useGraphStore((state) => state.selection.nodeIds.length);
+  const background = useUiStore((state) => state.exportPrefs.background);
   const optionsFor = (scope: CaptureScope) => ({
     scope,
     nodeIds: scope === 'selection' ? useGraphStore.getState().selection.nodeIds : undefined,
@@ -298,7 +314,30 @@ function ScreenshotMenu(): React.JSX.Element {
           </Button>
         </DropdownMenuTrigger>
       </Tooltip>
-      <DropdownMenuContent align="end" className="w-60">
+      <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuLabel>Background</DropdownMenuLabel>
+        {/* Menu items (not plain buttons) so arrow keys reach them; picking keeps the menu open. */}
+        <div className="mx-2 mb-1.5 flex rounded-md bg-muted p-0.5" role="group" aria-label="Image background">
+          {EXPORT_BACKGROUNDS.map((value) => (
+            <DropdownMenuItem
+              key={value}
+              role="menuitemradio"
+              aria-checked={background === value}
+              onSelect={(event) => {
+                event.preventDefault();
+                useUiStore.getState().setExportPrefs({ background: value });
+              }}
+              className={cn(
+                'flex-1 justify-center gap-1 rounded px-2 py-1 text-xs font-medium text-muted-foreground focus:bg-background/70',
+                background === value && 'bg-background text-foreground shadow-sm',
+              )}
+            >
+              <BackgroundSwatch pattern={value} />
+              {EXPORT_BACKGROUND_LABELS[value]}
+            </DropdownMenuItem>
+          ))}
+        </div>
+        <DropdownMenuSeparator />
         <DropdownMenuLabel>Copy to clipboard (PNG)</DropdownMenuLabel>
         {SCREENSHOT_SCOPES.map((item) => (
           <DropdownMenuItem
@@ -394,10 +433,22 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [namingRecording, setNamingRecording] = useState(false);
+  // Read when the menu opens (not subscribed), so dragging cards does not re-render the top bar.
+  const [flows, setFlows] = useState<FlowGroup[]>([]);
+  const [selectedCount, setSelectedCount] = useState(0);
+
+  function handleOpenChange(next: boolean): void {
+    if (next) {
+      const { nodes, edges, selection } = useGraphStore.getState();
+      setFlows(detectFlows(nodes, edges));
+      setSelectedCount(selection.nodeIds.length);
+    }
+    setMenuOpen(next);
+  }
 
   return (
     <>
-    <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+    <DropdownMenu open={menuOpen} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button size="sm" className="gap-1.5" aria-label="Preview">
           <Play /> <span className="hidden lg:inline">Preview</span>
@@ -412,6 +463,30 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <span className="flex-1 truncate">{PREVIEW_CYCLE_META[preset].label}</span>
           </DropdownMenuItem>
         ))}
+        {selectedCount >= 2 && (
+          <DropdownMenuItem onSelect={() => startSelectionPreview()}>
+            <Play />
+            <span className="flex-1 truncate">Preview selected flow</span>
+            <DropdownMenuShortcut>{selectedCount} items</DropdownMenuShortcut>
+          </DropdownMenuItem>
+        )}
+        {flows.length >= 2 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Flows on this sheet ({flows.length})</DropdownMenuLabel>
+            {flows.map((flow) => (
+              <DropdownMenuItem
+                key={flow.id}
+                title="Main path first, then each branch"
+                onSelect={() => startFlowPreview(flow.nodeIds, flow.name)}
+              >
+                <Play />
+                <span className="flex-1 truncate">{flow.name}</span>
+                <DropdownMenuShortcut>{flow.nodeIds.length} cards</DropdownMenuShortcut>
+              </DropdownMenuItem>
+            ))}
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuLabel>Custom Stories</DropdownMenuLabel>
         {stories.length === 0 && (
@@ -424,6 +499,14 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <DropdownMenuShortcut>{story.steps.length} steps</DropdownMenuShortcut>
             {story.steps.length > 0 && (
               <span className="-mr-1 flex items-center">
+                <StoryRowAction
+                  label={`Show story “${story.name}” on the canvas as a numbered path`}
+                  icon={Route}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    useUiStore.getState().setStoryPath({ name: story.name, steps: story.steps });
+                  }}
+                />
                 <StoryRowAction
                   label={`Export story “${story.name}” as PDF`}
                   icon={FileDown}
@@ -520,7 +603,6 @@ function PresentMenu({ readOnly }: TopBarProps): React.JSX.Element {
 }
 
 function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const viewMode = useUiStore((state) => state.viewMode);
   return (
     <>
@@ -573,16 +655,6 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
           <DropdownMenuItem onSelect={() => void exportC4PlantUml()}>
             <FileCode2 /> C4-PlantUML (.puml)
           </DropdownMenuItem>
-          {!readOnly && (
-            <>
-              <DropdownMenuItem onSelect={() => useUiStore.getState().setMermaidDialogOpen(true)}>
-                <FileCode2 /> Import Mermaid diagram…
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => useUiStore.getState().setInfraImportOpen(true)}>
-                <FileCode2 /> Import Docker Compose / OpenAPI…
-              </DropdownMenuItem>
-            </>
-          )}
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Presentation &amp; reports</DropdownMenuLabel>
           <DropdownMenuItem onSelect={() => runReportExport(exportBoardHtml)}>
@@ -610,29 +682,66 @@ function ExportMenu({ readOnly }: TopBarProps): React.JSX.Element {
             <FolderArchive /> Export all sheets workbook (.json)
           </DropdownMenuItem>
           {!readOnly && (
-            <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
-              <Upload /> Import (.flowforge.json / .excalidraw / .drawio / .mmd / PNG·SVG with diagram)…
-            </DropdownMenuItem>
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => usePlatformUiStore.getState().setSaveTemplateOpen(true)}>
+                <LayoutTemplate /> Save sheet as template…
+              </DropdownMenuItem>
+            </>
           )}
-          {!readOnly && canOpenLocalFiles() && (
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+}
+
+/** Bringing diagrams in: files, a local file to save back to, pasted JSON, Mermaid and infra code. */
+function ImportMenu(): React.JSX.Element {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <DropdownMenu>
+        <Tooltip content="Import" description="Open a file, paste JSON from an AI agent, or generate a sheet from Mermaid or infrastructure code.">
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-1.5" aria-label="Import">
+              <Upload /> <span className="hidden lg:inline">Import</span>
+              <ChevronDown className="opacity-70" />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-72">
+          <DropdownMenuLabel>Files</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
+            <Upload />
+            <span className="flex-1">
+              Import file…
+              <span className="block text-[11px] text-muted-foreground">
+                .flowforge.json, .excalidraw, .drawio, .mmd, PNG / SVG with diagram
+              </span>
+            </span>
+          </DropdownMenuItem>
+          {canOpenLocalFiles() && (
             <DropdownMenuItem onSelect={() => void openLocalJsonFile()}>
               <FolderOpen /> Open local file (saves back with {modKeyLabel}+S)…
             </DropdownMenuItem>
           )}
-          {!readOnly && (
-            <DropdownMenuItem onSelect={() => useUiStore.getState().setJsonImportOpen(true)}>
-              <ClipboardPaste /> Paste JSON / AI agent reply…
-            </DropdownMenuItem>
-          )}
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => usePlatformUiStore.getState().setShareDialogOpen(true)}>
-            <Link /> Share link (permission &amp; expiry)…
+          <DropdownMenuLabel>Generate a sheet</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setJsonImportOpen(true)}>
+            <ClipboardPaste /> Paste JSON / AI agent reply…
           </DropdownMenuItem>
-          {!readOnly && (
-            <DropdownMenuItem onSelect={() => usePlatformUiStore.getState().setSaveTemplateOpen(true)}>
-              <LayoutTemplate /> Save sheet as template…
-            </DropdownMenuItem>
-          )}
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setMermaidDialogOpen(true)}>
+            <FileCode2 /> Mermaid diagram…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => useUiStore.getState().setInfraImportOpen(true)}>
+            <Boxes />
+            <span className="flex-1">
+              Infrastructure &amp; API code…
+              <span className="block text-[11px] text-muted-foreground">
+                Docker Compose, Kubernetes, Terraform, OpenAPI, C4
+              </span>
+            </span>
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <input
@@ -680,19 +789,33 @@ export function TopBar({ readOnly }: TopBarProps): React.JSX.Element {
 
       {/* Center: Search */}
       <div className="hidden min-w-[140px] max-w-xs flex-1 justify-center px-1 sm:flex">
-        <SearchBox />
+        <SearchBox readOnly={readOnly} />
       </div>
 
-      {/* Right: live status, view, present, export / share, more, account */}
+      {/* Right: guide, collaboration, view, present, import / export / share, more, account */}
       <div className="flex shrink-0 items-center gap-1.5">
-        <PresenceAvatars />
-        <AttentionInbox />
-        <AppConnectivity />
+        <Tooltip content="Platform Guide & instructions" description="How every tool works, with examples.">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="shrink-0 gap-1.5 px-2 text-primary"
+            aria-label="Platform Guide and instructions"
+            onClick={() => useUiStore.getState().setGuideOpen(true)}
+          >
+            <BookOpen className="size-4" />
+            <span className="hidden text-xs xl:inline">Guide</span>
+          </Button>
+        </Tooltip>
+        <CollaborateMenu readOnly={readOnly} />
+        {/* Live chips: only visible while a vote or the timer is running. */}
         <VotingSessionControl readOnly={readOnly} />
         <WorkshopTimer />
+        <AppConnectivity />
+        <div className="mx-0.5 h-5 w-px shrink-0 bg-border" />
         <ScreenshotMenu />
         <ViewToggle />
         <PresentMenu readOnly={readOnly} />
+        {!readOnly && <ImportMenu />}
         <ExportMenu readOnly={readOnly} />
         <Tooltip
           content="Share"

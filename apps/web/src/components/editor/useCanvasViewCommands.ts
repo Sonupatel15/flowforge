@@ -9,9 +9,11 @@ import { DEFAULT_NODE_SIZE, type NodeSize } from '@/lib/layout';
 import { slugify } from '@/lib/utils';
 import {
   type CapturedImage,
+  type ExportBackground,
   type ImageFormat,
   type PngExportOptions,
   registerViewCommands,
+  resolveExportBackground,
 } from '@/lib/viewCommands';
 import { useGraphStore } from '@/store/graphStore';
 import { type CanvasBackground, useUiStore } from '@/store/uiStore';
@@ -37,7 +39,6 @@ const EXPORT_EXCLUDED_CLASSES = [
 ];
 
 interface ExportFilterOptions {
-  showGrid: boolean;
   showBadges: boolean;
   /** For selection exports: the only nodes / connections to keep. */
   nodeIds: Set<string> | null;
@@ -54,7 +55,8 @@ function isExportableElement(element: HTMLElement, options: ExportFilterOptions)
   if (EXPORT_EXCLUDED_CLASSES.some((className) => classList.contains(className))) {
     return false;
   }
-  if (!options.showGrid && classList.contains('react-flow__background')) {
+  // The background pattern is painted onto the image itself (see backgroundPatternStyle).
+  if (classList.contains('react-flow__background')) {
     return false;
   }
   const data = element.dataset ?? {};
@@ -90,6 +92,26 @@ const viewportMemory = new Map<string, Viewport>();
 
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/** CSS that draws the dot / line pattern, `cell` pixels apart, starting at `offsetX`, `offsetY`. */
+function backgroundPatternStyle(
+  pattern: ExportBackground,
+  color: string,
+  cell: number,
+  offsetX: number,
+  offsetY: number,
+): Partial<CSSStyleDeclaration> {
+  if (pattern === 'plain') return {};
+  const mod = (value: number): number => ((value % cell) + cell) % cell;
+  return {
+    backgroundImage:
+      pattern === 'grid'
+        ? `linear-gradient(${color} 1px, transparent 1px), linear-gradient(90deg, ${color} 1px, transparent 1px)`
+        : `radial-gradient(${color} 1.2px, transparent 1.2px)`,
+    backgroundSize: `${cell}px ${cell}px`,
+    backgroundPosition: `${mod(offsetX)}px ${mod(offsetY)}px`,
+  };
 }
 
 /** Pixel ratio no larger than the browser can render for an image of `width` × `height`. */
@@ -261,7 +283,6 @@ export function useCanvasViewCommands(
         throw new Error('Select one or more items to export the selection.');
       }
       const filterOptions: ExportFilterOptions = {
-        showGrid: Boolean(opts?.showGrid),
         showBadges: Boolean(opts?.showBadges),
         nodeIds,
         edgeIds,
@@ -275,6 +296,9 @@ export function useCanvasViewCommands(
         const backgroundColor = transparent ? undefined : canvasColor;
         const requestedScale = opts?.scale ?? 3;
 
+        const pattern = resolveExportBackground(opts, canvasBackground);
+        const patternColor = `hsl(${getComputedStyle(wrapper).getPropertyValue('--border').trim()})`;
+
         let element: HTMLElement;
         let width: number;
         let height: number;
@@ -284,6 +308,14 @@ export function useCanvasViewCommands(
           const rect = element.getBoundingClientRect();
           width = Math.round(rect.width);
           height = Math.round(rect.height);
+          const camera = reactFlow.getViewport();
+          style = backgroundPatternStyle(
+            pattern,
+            patternColor,
+            SNAP_GRID[0] * camera.zoom,
+            camera.x,
+            camera.y,
+          );
         } else {
           const bounds = contentBounds(opts);
           if (!bounds) {
@@ -301,16 +333,8 @@ export function useCanvasViewCommands(
             width: `${width}px`,
             height: `${height}px`,
             transform: `translate(${offsetX}px, ${offsetY}px) scale(1)`,
+            ...backgroundPatternStyle(pattern, patternColor, SNAP_GRID[0], offsetX, offsetY),
           };
-          if (opts?.showGrid && canvasBackground !== 'none') {
-            const gridColor = `hsl(${getComputedStyle(wrapper).getPropertyValue('--border').trim()})`;
-            style.backgroundImage =
-              canvasBackground === 'lines'
-                ? `linear-gradient(${gridColor} 1px, transparent 1px), linear-gradient(90deg, ${gridColor} 1px, transparent 1px)`
-                : `radial-gradient(${gridColor} 1.2px, transparent 1.2px)`;
-            style.backgroundSize = `${SNAP_GRID[0]}px ${SNAP_GRID[1]}px`;
-            style.backgroundPosition = `${offsetX % SNAP_GRID[0]}px ${offsetY % SNAP_GRID[1]}px`;
-          }
         }
         const pixelRatio = safePixelRatio(width, height, requestedScale);
         const options = {
@@ -404,6 +428,12 @@ export function useCanvasViewCommands(
       getViewport: () => reactFlow.getViewport(),
       setViewport: (viewport) => {
         void reactFlow.setViewport(viewport, { duration: 300 });
+      },
+      centerOn: (position) => {
+        void reactFlow.setCenter(position.x, position.y, {
+          zoom: Math.max(1, reactFlow.getViewport().zoom),
+          duration: 400,
+        });
       },
       zoomTo: (zoom) => {
         void reactFlow.zoomTo(Math.min(CANVAS_MAX_ZOOM, Math.max(CANVAS_MIN_ZOOM, zoom)), {
